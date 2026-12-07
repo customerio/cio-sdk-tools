@@ -675,10 +675,12 @@ export function resolveInitAtLaunch(
 
   // With no Application class, nothing of the app's runs before a push but the messaging
   // service itself, so an init in an Activity or Fragment is as wrong here as anywhere.
-  if (
-    !appClass &&
-    model.initSites.some((site) => ANDROID_UI_CLASS.test(site.scope))
-  ) {
+  // Only when every call is there: one the tool cannot place may be the launch one, and a
+  // leftover call in an Activity beside it must not turn "unknown" into a failure.
+  const everyInitInUi = model.initSites.every((site) =>
+    ANDROID_UI_CLASS.test(site.scope)
+  );
+  if (!appClass && everyInitInUi) {
     return {
       verdict: false,
       evidence: [
@@ -720,7 +722,7 @@ export function resolveInitAtLaunch(
     }
   }
 
-  if (model.initSites.some((site) => ANDROID_UI_CLASS.test(site.scope))) {
+  if (everyInitInUi) {
     return {
       verdict: false,
       evidence: [
