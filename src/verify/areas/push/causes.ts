@@ -330,6 +330,14 @@ export const CAUSES: Record<string, PushCause> = {
       "Add the Push Notifications capability so the build's entitlements carry aps-environment. Until the build says sandbox or production, a mismatch with the credential cannot be seen, and it is silent on both ends.",
     docs: IOS_PUSH_DOCS,
   },
+  'workspace.cio_unavailable': {
+    stage: 'workspace_ready',
+    severity: 'warning',
+    summary:
+      'The cio CLI is not installed or not logged in, so the workspace half of the run could not be checked.',
+    remedy:
+      'Install it with `npm install -g @customerio/cli` and run `cio auth login`, then run the same command again. The checks that read the project and the device still stand; the credential, the keys, the profile and any push need the login.',
+  },
   'workspace.lookup_failed': {
     stage: 'workspace_ready',
     severity: 'warning',

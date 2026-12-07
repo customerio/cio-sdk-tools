@@ -104,11 +104,13 @@ A run is unattended under `--json`, `--non-interactive`, or without a terminal, 
 |---|---|---|
 | 0 | Everything asked for passed. | Say what the depth proves (see [Depths](#depths)), and nothing more. |
 | 20 | The integration is broken. | Each blocker in `causes[]` has the fix. |
-| 21 | Nothing failed, but something couldn't be proven. | Run `rerunUnproven`, which retries only those app states. |
+| 21 | Nothing failed, but something couldn't be proven. | With `rerunUnproven` in the report, run it: it retries only those app states. Without it, a step before the pushes couldn't run: read `causes[]` (for example `workspace.cio_unavailable`), fix what it names, and run the same command again. |
 | 2 | Bad input: a missing or unknown option, no project found. | stderr names the option. |
 | 1, 3, 4, 5 | The tool couldn't run: an error, the `cio` login, a permission, the API. | Not a verdict on the integration. Read the stderr envelope. |
 
 Show `summary` and `remedy` as the tool wrote them. The tool owns that text and keeps it consistent across platforms.
+
+**Exit 21 with no `rerunUnproven`** is a partial report. Nothing is wrong with the integration as far as the run could see, and the steps that did run keep their verdicts. With the `cio` CLI missing or logged out, for instance, the project and device checks stand, the credential, keys, profile and every push are not checked, and `causes[]` holds `workspace.cio_unavailable` with the fix. Say what was proven and what was not, and don't call the integration working.
 
 ### Simulators
 
@@ -406,6 +408,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Pushes still arrive and show, but their delivered metrics go to another workspace, or nowhere. Initialize the extension's SDK with the app's key, where this finding points. https://www.customer.io/docs/sdk/ios/push/#rich-push
 - **`workspace.build_environment_unknown`** · warning — The credential's environment is known, but the build declares no aps-environment to compare it against.
   Add the Push Notifications capability so the build's entitlements carry aps-environment. Until the build says sandbox or production, a mismatch with the credential cannot be seen, and it is silent on both ends. https://www.customer.io/docs/sdk/ios/push/
+- **`workspace.cio_unavailable`** · warning — The cio CLI is not installed or not logged in, so the workspace half of the run could not be checked.
+  Install it with `npm install -g @customerio/cli` and run `cio auth login`, then run the same command again. The checks that read the project and the device still stand; the credential, the keys, the profile and any push need the login.
 - **`workspace.lookup_failed`** · warning — The workspace's push credential or keys could not be read.
   Check that the authenticated account can read this workspace, including its keys. Nothing about the credential or the keys is proven either way.
 

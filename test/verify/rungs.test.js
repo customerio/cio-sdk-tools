@@ -8,6 +8,7 @@ const {
   deviceLinkChecks,
 } = require('../../dist/verify/areas/push/registration/profile_linked');
 const { Ladder } = require('../../dist/verify/core/report/ladder');
+require('../../dist/verify/areas/push/causes');
 
 const authed = { available: true, authenticated: true, accountId: '1' };
 const causes = (rung) => rung.checks.filter((c) => c.cause).map((c) => c.cause);
@@ -23,6 +24,15 @@ test('without the cio CLI the workspace rung skips and says how to get it', () =
   });
   assert.strictEqual(Ladder.verdictOf(rung), 'skip');
   assert.match(rung.skipped, /@customerio\/cli/);
+  // And names a cause, so the inconclusive result has something to act on.
+  assert.deepStrictEqual(causes(rung), ['workspace.cio_unavailable']);
+  const ladder = new Ladder();
+  ladder.adopt(rung);
+  assert.strictEqual(ladder.exitCode, 21);
+  assert.deepStrictEqual(
+    ladder.causes().map((cause) => [cause.code, cause.severity]),
+    [['workspace.cio_unavailable', 'warning']]
+  );
 });
 
 test('an unresolved workspace skips with the reason, rather than guessing one', () => {
