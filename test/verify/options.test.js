@@ -306,6 +306,49 @@ test('a sending flag implies a depth but is not the go-ahead: --depth has to be 
   }
 });
 
+test('a --report folder that is missing is a JSON validation error before the run, not a stack trace', () => {
+  const missing = path.join(os.tmpdir(), 'cio-verify-no-such-folder', 'report.json');
+  const { code, stdout, stderr } = verify(['--json', '--report', missing]);
+  assert.strictEqual(code, 2);
+  assert.strictEqual(stdout, '');
+  assert.doesNotMatch(stderr, /node:internal|at .*\.js:\d+/);
+  const error = envelope(stderr);
+  assert.strictEqual(error.code, 'VALIDATION_ERROR');
+  assert.deepStrictEqual(error.details, { flag: '--report <file>' });
+});
+
+test(
+  "a report file that fails to write after the run keeps the verdict's exit code and says so as JSON",
+  { skip: process.getuid?.() === 0 && 'root can write a read-only file' },
+  () => {
+    const project = androidProject();
+    // Only node on PATH, so `cio` is not found and the run is a short, partial one.
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-bin-'));
+    fs.symlinkSync(process.execPath, path.join(bin, 'node'));
+    const report = path.join(project, 'report.json');
+    fs.writeFileSync(report, '');
+    fs.chmodSync(report, 0o444);
+    try {
+      const result = spawnSync(process.execPath, [CLI, 'verify', 'push', project, '--json', '--report', report], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+        env: { ...process.env, CI: '1', PATH: `${bin}:/usr/bin:/bin` },
+        timeout: 30_000,
+      });
+      const shown = JSON.parse(result.stdout);
+      assert.strictEqual(result.status, shown.exitCode, 'the verdict stands');
+      assert.notStrictEqual(shown.exitCode, 0);
+      assert.doesNotMatch(result.stderr, /node:internal/);
+      const error = envelope(result.stderr);
+      assert.strictEqual(error.code, 'GENERAL_ERROR');
+      assert.match(error.message, /could not write the report to .*report\.json/);
+    } finally {
+      fs.rmSync(bin, { recursive: true, force: true });
+      fs.rmSync(project, { recursive: true, force: true });
+    }
+  }
+);
+
 test('the shared options work before the area name too', () => {
   const project = androidProject();
   try {

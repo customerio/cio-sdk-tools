@@ -1,6 +1,6 @@
 import chalk from 'chalk';
 import { Command } from 'commander';
-import { promises as fs } from 'fs';
+import { constants as fsConstants, promises as fs } from 'fs';
 import * as path from 'path';
 import { ERROR_CODES, ErrorCode, printError } from './errors';
 import {
@@ -115,6 +115,15 @@ export async function runArea(
   const level = outputLevel(options);
   const reporter = createReporter({ level, voice });
 
+  // Before anything is touched: a run that sends real pushes and then cannot write its report
+  // has spent the pushes for nothing.
+  const unwritable = await reportFolderProblem(options.report);
+  if (unwritable) {
+    return toolError(options, unwritable, ERROR_CODES.validation, {
+      details: { flag: '--report <file>' },
+    });
+  }
+
   // Questions come before anything is touched, and a run that cannot ask says which flag
   // would have answered it. `--json` implies non-interactive: a machine reading stdout is
   // not going to type a number.
@@ -155,7 +164,7 @@ export async function runArea(
     throw error;
   }
 
-  await emit(report, reporter, options, voice);
+  const failedWrite = await emit(report, reporter, options, voice);
   const human = level === 'human' || level === 'verbose';
   // A run that had to ask hands over the command that would not have: the next run, the
   // CI job, the agent. One that asked nothing was already that command, and one whose
@@ -169,7 +178,31 @@ export async function runArea(
   if (report.rerunUnproven && (human || level === 'quiet')) {
     printCommand("Run what couldn't be proven again:", report.rerunUnproven);
   }
+  // The report was shown above, so a file that could not be written costs the person the
+  // copy, not the verdict: the verdict's exit code stands, and a clean run says the write
+  // failed.
+  if (failedWrite !== undefined) {
+    const exitCode = toolError(options, failedWrite, ERROR_CODES.general);
+    return report.exitCode !== 0 ? report.exitCode : exitCode;
+  }
   return report.exitCode;
+}
+
+/** Why `--report` could not be written, found before the run starts. */
+async function reportFolderProblem(
+  report: string | undefined
+): Promise<string | undefined> {
+  if (!report) return undefined;
+  const file = path.resolve(process.cwd(), report);
+  const folder = path.dirname(file);
+  try {
+    await fs.access(folder, fsConstants.W_OK);
+    return (await fs.stat(file).catch(() => undefined))?.isDirectory()
+      ? `--report ${report} is a folder; name a file`
+      : undefined;
+  } catch {
+    return `--report ${report}: ${folder} does not exist or cannot be written to`;
+  }
 }
 
 /**
@@ -182,19 +215,25 @@ async function emit(
   reporter: Reporter,
   options: OutputOptions,
   voice: Voice
-): Promise<void> {
+): Promise<string | undefined> {
   const shown = wantsVerbose(options)
     ? built
     : briefReport(built, voice.reportKeys);
-  if (options.report) {
+  if (options.json) process.stdout.write(`${JSON.stringify(shown, null, 2)}\n`);
+  else reporter.summary(built);
+  if (!options.report) return undefined;
+  try {
     await fs.writeFile(
       path.resolve(process.cwd(), options.report),
       `${JSON.stringify(shown, null, 2)}\n`,
       'utf8'
     );
+    return undefined;
+  } catch (error) {
+    return `could not write the report to ${options.report}: ${
+      error instanceof Error ? error.message : String(error)
+    }`;
   }
-  if (options.json) process.stdout.write(`${JSON.stringify(shown, null, 2)}\n`);
-  else reporter.summary(built);
 }
 
 /**

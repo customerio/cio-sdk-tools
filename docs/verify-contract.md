@@ -192,6 +192,8 @@ A tool failure is one JSON line on stderr, in the `cio` CLI's own shape, so one 
 | `AUTHZ_ERROR` | 4 |
 | `API_ERROR` | 5 |
 
+`--report <file>` follows the same rule. A folder that is missing or not writable is a `VALIDATION_ERROR` (exit 2) before anything runs, so no push is sent for a report that cannot be kept. A write that fails after the run (a full disk, a read-only file) prints the report on stdout as usual, then a `GENERAL_ERROR` line on stderr; the exit code is the report's when that is not 0, so a failed or unproven verdict is never hidden behind it.
+
 ### Versioning
 
 - `schema` changes when a field is removed, renamed, or changes meaning. New fields, new sections and new cause codes don't change it.
