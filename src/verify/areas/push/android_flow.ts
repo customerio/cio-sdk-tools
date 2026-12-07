@@ -60,6 +60,7 @@ export async function climbAndroid(
     projectPath,
     appModuleName: selection.appModuleName,
     packageName: selection.packageName,
+    variantName: selection.variant?.variantName,
     model,
   });
   wiringRung.done(wiring.rung);

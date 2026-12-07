@@ -2,8 +2,10 @@ import * as path from 'path';
 import {
   AndroidProjectModel,
   AndroidWrapper,
+  GoogleServicesFile,
   PUSH_MODULE_NAMES,
   androidSdkVersion,
+  googleServicesFor,
   loadAndroidProject,
   resolveInitAtLaunch,
 } from '../../../platform/android/project';
@@ -35,6 +37,8 @@ export async function androidWiring(input: {
   model?: AndroidProjectModel;
   /** The installed variant's package, `applicationIdSuffix` and flavor included. */
   packageName?: string;
+  /** The installed variant's name, when the selection settled on one. */
+  variantName?: string;
 }): Promise<AndroidWiringResult> {
   const rung: Rung = {
     id: 'project_wiring',
@@ -62,7 +66,9 @@ export async function androidWiring(input: {
   rung.checks.push(sdkCheck(model));
   rung.checks.push(pushModuleCheck(model));
   rung.checks.push(initCheck(model));
-  rung.checks.push(googleServicesCheck(model, input.packageName));
+  rung.checks.push(
+    googleServicesCheck(model, input.packageName, input.variantName)
+  );
   rung.checks.push(notificationPermissionCheck(model));
 
   const forwarding = messagingServiceCheck(model);
@@ -223,7 +229,9 @@ function wrapperInitCheck(
 export function googleServicesCheck(
   model: AndroidProjectModel,
   /** The installed variant's package; the build files' applicationId otherwise. */
-  packageName?: string
+  packageName?: string,
+  /** The installed variant's name (`debug`, `fidDebug`), which says which file the build reads. */
+  variantName?: string
 ): Check {
   const services = model.googleServices;
   if (!services) {
@@ -248,39 +256,66 @@ export function googleServicesCheck(
     );
   }
 
-  // A variant's own source set can hold the file that lists its package: `src/debug/` for a
-  // `.debug` suffix, or a flavor's folder.
+  const label = 'google-services.json is present and matches this app';
   const files = model.googleServicesFiles ?? [services];
-  const listing = files.find((file) =>
-    file.packageNames.includes(applicationId)
+  const where = (file: GoogleServicesFile) =>
+    path.relative(model.appModulePath, file.path);
+  const lists = (file: GoogleServicesFile) =>
+    file.packageNames.includes(applicationId);
+  const listed = (file: GoogleServicesFile) =>
+    `packages in ${where(file)}: ${file.packageNames.join(', ') || 'none'}`;
+
+  // The build reads one file, and which one is Gradle's to say: a `src/debug/` file beats the
+  // module-level one for the debug build, whatever the module-level one lists.
+  const used = googleServicesFor(files, model.appModulePath, variantName);
+  if (used.identified && used.file) {
+    return lists(used.file)
+      ? pass('google_services', label, [
+          `${applicationId} is listed among ${used.file.packageNames.length} packages`,
+          `in ${where(used.file)}, the file the ${variantName} build reads`,
+        ])
+      : mismatch(applicationId, label, [used.file], listed);
+  }
+
+  // The variant is not known, so any of the files could be the one: all of them listing the
+  // package is a pass and none is a failure, but files that disagree cannot be settled here.
+  const agreeing = files.filter(lists);
+  if (agreeing.length === files.length) {
+    return pass('google_services', label, [
+      `${applicationId} is listed in ${files.map(where).join(', ')}`,
+    ]);
+  }
+  if (agreeing.length === 0) {
+    return mismatch(applicationId, label, files, listed);
+  }
+  return warn('google_services', label, 'wiring.google_services_unverified', [
+    `${applicationId} is listed in ${agreeing
+      .map(where)
+      .join(', ')}, and not in ${files
+      .filter((file) => !lists(file))
+      .map(where)
+      .join(', ')}`,
+    "which file the build reads depends on its variant, and the installed variant could not be told from the build's output",
+    ...files.map(listed),
+  ]);
+}
+
+function mismatch(
+  applicationId: string,
+  label: string,
+  files: GoogleServicesFile[],
+  listed: (file: GoogleServicesFile) => string
+): Check {
+  return fail(
+    'google_services',
+    label,
+    'wiring.google_services_package_mismatch',
+    [`applicationId: ${applicationId}`, ...files.map(listed)],
+    `the app is ${applicationId}; google-services.json lists ${
+      [...new Set(files.flatMap((file) => file.packageNames))].join(', ') ||
+      'none'
+    }`
   );
-  return listing
-    ? pass(
-        'google_services',
-        'google-services.json is present and matches this app',
-        [
-          `${applicationId} is listed among ${listing.packageNames.length} packages`,
-          `in ${path.relative(model.appModulePath, listing.path)}`,
-        ]
-      )
-    : fail(
-        'google_services',
-        'google-services.json is present and matches this app',
-        'wiring.google_services_package_mismatch',
-        [
-          `applicationId: ${applicationId}`,
-          ...files.map(
-            (file) =>
-              `packages in ${path.relative(model.appModulePath, file.path)}: ${
-                file.packageNames.join(', ') || 'none'
-              }`
-          ),
-        ],
-        `the app is ${applicationId}; google-services.json lists ${
-          [...new Set(files.flatMap((file) => file.packageNames))].join(', ') ||
-          'none'
-        }`
-      );
 }
 
 /**

@@ -264,7 +264,7 @@ The tool reads the SDKs' log lines and stored state. Each SDK holds the parts be
 | `push.deep_link` | both | `url`; Android also `behavior` |
 | `push.deep_link_outcome` | both | `outcome`: `app_callback`, `app_navigation`, `system`, `external_app`, `default_app`, `not_handled` |
 
-The SDK writes `sdk.state` when it starts and whenever the user or token changes. It is a debug line, written only at the debug log level, and on iOS its `user` and `token` values are private in os_log: a person's identifier and push token never reach the device log of a build at the default level. The tool reads it only when the stored state below can't answer: it starts the app again and waits up to 20s for the line.
+The SDK writes `sdk.state` when it starts and whenever the user or token changes. It is a debug line, written only at the debug log level, and on iOS its `user` and `token` values are private in os_log: a person's identifier and push token never reach the device log of a build at the default level. The tool reads a value printed as `<private>` as unknown, not as a user or a token. The tool reads it only when the stored state below can't answer: it starts the app again and waits up to 20s for the line.
 
 **Log level from launch (contract).** The SDK uses the level the app last set from the moment its process starts, so a push or tap that starts a React Native or Flutter app is logged before JavaScript or Dart initializes the SDK.
 
@@ -349,8 +349,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Keep the call at launch and remove the other one. A view body is re-evaluated on every redraw, so the SDK is initialized again each time. https://www.customer.io/docs/sdk/
 - **`wiring.init_not_at_launch`** · blocker — CustomerIO.initialize runs where nothing guarantees it runs before a push arrives: a SwiftUI view body on iOS, which is re-evaluated on every redraw, or an Activity on Android, which a push never starts.
   Move initialization to app launch: the app delegate launch method or the App type initializer on iOS, Application.onCreate on Android. https://www.customer.io/docs/sdk/
-- **`wiring.google_services_unverified`** · warning — google-services.json was found, but the app's applicationId could not be resolved to compare it against.
-  Check that a client in google-services.json lists the app's package name, including any flavor suffix. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
+- **`wiring.google_services_unverified`** · warning — google-services.json was found, but the tool could not tell whether the one this build reads lists the app's package: its applicationId could not be resolved, or the build's variant is unknown and the files disagree.
+  Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: a file in src/<buildType>/ or src/<flavor>/ wins over the module's own. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
 - **`wiring.init_launch_unproven`** · warning — CustomerIO.initialize was found, but no path from a launch method to it could be resolved.
   Nothing to fix if initialization runs at launch through a helper the tool could not follow. Worth a glance: initialization that runs later than launch loses pushes that arrive before it.
 - **`wiring.nse_missing`** · blocker — The project has no Notification Service Extension target.

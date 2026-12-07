@@ -490,6 +490,52 @@ export interface GoogleServicesFile {
   packageNames: string[];
 }
 
+/**
+ * The google-services.json Gradle's plugin reads for a variant: the first that exists, deepest
+ * folder first, the module's own last (GoogleServicesPlugin.getJsonLocations). So a
+ * `src/debug/` file beats the module-level one for the debug build, whatever the module-level
+ * one lists.
+ *
+ * Only a variant with no flavor (`debug`) or one flavor (`fidDebug`) is placed. A variant
+ * named with several words before the build type may be two flavors from two dimensions, and
+ * the plugin searches each, so it is left unplaced rather than guessed at.
+ */
+export function googleServicesFor(
+  files: GoogleServicesFile[],
+  appModulePath: string,
+  variantName?: string
+): { identified: boolean; file?: GoogleServicesFile } {
+  const words = variantName?.match(/[A-Za-z][a-z0-9]*|[A-Z]+(?![a-z])/g);
+  if (!variantName || !words) return { identified: false };
+  const buildType = words[words.length - 1].toLowerCase();
+  const flavors = words.slice(0, -1);
+  if (flavors.length > 1) return { identified: false };
+  const flavor = flavors[0]?.toLowerCase();
+  const capitalized = buildType.charAt(0).toUpperCase() + buildType.slice(1);
+  const order = flavor
+    ? [
+        `src/${flavor}/${buildType}`,
+        `src/${buildType}/${flavor}`,
+        `src/${flavor}${capitalized}`,
+        `src/${flavor}`,
+        `src/${buildType}`,
+      ]
+    : [`src/${buildType}`];
+  // The module's own file, and a `src/main` one this tool has always read, come last.
+  order.push('', 'src/main');
+  const byFolder = new Map(
+    files.map((file) => [
+      path.relative(appModulePath, path.dirname(file.path)),
+      file,
+    ])
+  );
+  for (const folder of order) {
+    const found = byFolder.get(folder);
+    if (found) return { identified: true, file: found };
+  }
+  return { identified: true };
+}
+
 async function readGoogleServices(appModulePath: string): Promise<{
   googleServices?: GoogleServicesFile;
   googleServicesFiles?: GoogleServicesFile[];

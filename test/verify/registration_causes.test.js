@@ -419,10 +419,51 @@ test("google-services.json in a variant's source set, for the installed variant'
   write('app/src/debug/google-services.json', services('com.example.app.debug'));
   write('app/src/free/release/google-services.json', services('com.example.app.free'));
   const model = await loadAndroidProject(path.join(root, 'app'));
-  assert.strictEqual(googleServicesCheck(model, 'com.example.app.debug').verdict, 'pass');
-  assert.strictEqual(googleServicesCheck(model, 'com.example.app.free').verdict, 'pass');
+  // The build reads the file for its variant: src/debug/ for debug, src/free/release/ for freeRelease.
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app.debug', 'debug').verdict, 'pass');
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app.free', 'freeRelease').verdict, 'pass');
   // Against the base id that no file lists, it is still a mismatch, never "missing".
-  assert.strictEqual(googleServicesCheck(model).cause, 'wiring.google_services_package_mismatch');
+  assert.strictEqual(googleServicesCheck(model, undefined, 'debug').cause, 'wiring.google_services_package_mismatch');
+});
+
+test("the google-services.json Gradle reads for the variant decides, not any file that happens to match", async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { loadAndroidProject } = require('../../dist/verify/platform/android/project');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  const write = (relative, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+    fs.writeFileSync(path.join(root, relative), text);
+  };
+  const services = (name) => JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: name } } }] });
+  write('settings.gradle', "include ':app'");
+  write('app/build.gradle', "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId 'com.example.app' } }");
+  // The module-level file matches; the debug source set's lists the wrong package.
+  write('app/google-services.json', services('com.example.app'));
+  write('app/src/debug/google-services.json', services('com.example.other'));
+  const model = await loadAndroidProject(path.join(root, 'app'));
+  // Debug reads src/debug/, so it fails; release has none of its own and reads the module's.
+  const debug = googleServicesCheck(model, 'com.example.app', 'debug');
+  assert.deepStrictEqual([debug.verdict, debug.cause], ['fail', 'wiring.google_services_package_mismatch']);
+  assert.match(debug.evidence.join(' '), /src\/debug\/google-services\.json: com\.example\.other/);
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app', 'release').verdict, 'pass');
+  // A flavor's file beats the module's too, and two dimensions are not guessed at.
+  write('app/src/free/google-services.json', services('com.example.app.free'));
+  const withFlavor = await loadAndroidProject(path.join(root, 'app'));
+  assert.strictEqual(googleServicesCheck(withFlavor, 'com.example.app.free', 'freeRelease').verdict, 'pass');
+  assert.strictEqual(googleServicesCheck(withFlavor, 'com.example.app', 'freeRelease').cause, 'wiring.google_services_package_mismatch');
+  const unknown = googleServicesCheck(withFlavor, 'com.example.app', 'freeUsRelease');
+  assert.deepStrictEqual([unknown.verdict, unknown.cause], ['warn', 'wiring.google_services_unverified']);
+  // No variant known and the files disagree: unverified, not a pass and not a failure.
+  const noVariant = googleServicesCheck(model, 'com.example.app');
+  assert.deepStrictEqual([noVariant.verdict, noVariant.cause], ['warn', 'wiring.google_services_unverified']);
+  assert.match(noVariant.evidence.join(' '), /could not be told/);
+  // Files that all list the package agree, whatever the variant.
+  write('app/src/debug/google-services.json', services('com.example.app'));
+  fs.rmSync(path.join(root, 'app/src/free'), { recursive: true });
+  const agreeing = await loadAndroidProject(path.join(root, 'app'));
+  assert.strictEqual(googleServicesCheck(agreeing, 'com.example.app').verdict, 'pass');
 });
 
 test("POST_NOTIFICATIONS under an installed wrapper whose Gradle can't be read is a warning", () => {
