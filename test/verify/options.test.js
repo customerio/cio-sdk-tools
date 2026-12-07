@@ -288,12 +288,22 @@ test('--deep-link without --check-opens is refused, since only tapped pushes car
   assert.match(envelope(stderr).message, /--deep-link goes only on the pushes you tap, so it needs --check-opens/);
 });
 
-test('an unattended send must name the workspace and the device; a sending flag names the depth', () => {
-  const { code, stderr } = verify(['--check-opens', '--json']);
+test('an unattended send must name the depth, the workspace and the device', () => {
+  const { code, stderr } = verify(['--depth', 'on-device', '--json']);
   assert.strictEqual(code, 2);
   const error = envelope(stderr);
   assert.match(error.message, /nobody can be asked, .* pass --workspace <id> and --device <id\|name>/);
   assert.deepStrictEqual(error.details.flags, ['--workspace <id>', '--device <id|name>']);
+});
+
+test('a sending flag implies a depth but is not the go-ahead: --depth has to be typed', () => {
+  for (const flag of [['--no-retry'], ['--check-opens'], ['--app-states', 'killed']]) {
+    const { code, stderr } = verify([...flag, '--workspace', '1', '--device', 'emulator-5554', '--json']);
+    assert.strictEqual(code, 2, flag.join(' '));
+    const error = envelope(stderr);
+    assert.deepStrictEqual(error.details.flags, ['--depth <level>'], flag.join(' '));
+    assert.match(error.message, /pass --depth <level>/);
+  }
 });
 
 test('the shared options work before the area name too', () => {

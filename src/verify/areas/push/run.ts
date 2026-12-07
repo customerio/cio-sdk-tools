@@ -47,6 +47,12 @@ const packageJson = require('../../../../package.json');
 export interface Given {
   /** Typed, or implied by a flag that only means something when pushes are sent. */
   depth: boolean;
+  /**
+   * Typed as `--depth`. A sending flag implies a depth without anyone choosing it, so only
+   * this counts as the go-ahead: `--no-retry` beside a workspace and a device is not
+   * permission to send.
+   */
+  depthTyped: boolean;
   workspace: boolean;
   device: boolean;
   /** Those sending flags, as typed: a registration run that names one contradicts itself. */
@@ -124,7 +130,7 @@ export async function runPush(
     }
   }
   options.states = states?.join(',');
-  options.named = given.depth && given.workspace && given.device;
+  options.named = given.depthTyped && given.workspace && given.device;
 
   // One evidence folder per run that captures a device's log (a sending run, or one that
   // watches registration), settled here so every section writes into it. It outlives the run
@@ -143,7 +149,7 @@ export async function runPush(
     sends: options.send && !options.dryRun,
     interactive: asker.interactive,
     destinations: [
-      { flag: '--depth <level>', named: given.depth },
+      { flag: '--depth <level>', named: given.depthTyped },
       { flag: '--workspace <id>', named: given.workspace },
       { flag: '--device <id|name>', named: given.device },
     ],

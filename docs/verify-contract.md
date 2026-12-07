@@ -84,7 +84,7 @@ A new login, and the device it registers, take a while to reach Customer.io, and
 
 ### Consent
 
-Ask the person before any run that sends, then name all three of `--depth`, `--workspace` and `--device`. Naming them is the go-ahead, and the report records it as `consent.by: "named"`. There is no `--yes`: a flag that only says yes agrees to whatever the run happened to pick.
+Ask the person before any run that sends, then name all three of `--depth`, `--workspace` and `--device`. Naming them is the go-ahead, and the report records it as `consent.by: "named"`. A sending flag such as `--no-retry` or `--check-opens` implies `--depth on-device` but does not count as naming it: type `--depth`. There is no `--yes`: a flag that only says yes agrees to whatever the run happened to pick.
 
 A run that sends but can't ask, and is missing any of the three, stops before it touches anything:
 

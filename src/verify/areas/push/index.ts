@@ -98,6 +98,7 @@ const pushCommand = new Command('push')
         flags,
         {
           depth: ['cli', 'implied'].includes(source('depth') ?? ''),
+          depthTyped: source('depth') === 'cli',
           workspace: source('workspace') === 'cli',
           device: source('device') === 'cli',
           sendingFlags: SENDING_FLAGS.filter(
