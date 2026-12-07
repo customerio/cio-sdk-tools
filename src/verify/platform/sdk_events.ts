@@ -63,11 +63,24 @@ export interface SdkStateLine {
   at: string;
 }
 
+/** A field's value, unless the log withheld it. */
+function shown(value: string | undefined): string | undefined {
+  return value === undefined || /^<private>$/i.test(value.trim())
+    ? undefined
+    : value;
+}
+
 export function latestSdkState(lines: LogLine[]): SdkStateLine | undefined {
   for (let index = lines.length - 1; index >= 0; index -= 1) {
     const event = sdkEvent(lines[index].message);
     if (event?.ev !== 'sdk.state') continue;
-    const { version, user, token, key } = event.fields;
+    const { version } = event.fields;
+    // os_log prints a private value as `<private>` outside a debugger. That is the SDK
+    // keeping the value back, not a user, a token or a key, so it reads as unknown: looking
+    // a profile up under it would report a working app as broken.
+    const user = shown(event.fields.user);
+    const token = shown(event.fields.token);
+    const key = shown(event.fields.key);
     return {
       version,
       userId: user && user !== 'anonymous' ? user : undefined,
