@@ -1,3 +1,4 @@
+import { redactTokens } from '../../core/redact';
 import { ChildProcess, spawn } from 'child_process';
 import { createWriteStream, WriteStream } from 'fs';
 import { promises as fs } from 'fs';
@@ -254,7 +255,9 @@ export function createLineSink(evidencePath?: string): LineSink {
       }
       // Written as it arrives: buffered evidence is lost on interrupt, and losing a
       // confirmed result to a Ctrl-C has already happened once.
-      evidence?.write(`${line.at} ${line.process}: ${line.message}\n`);
+      evidence?.write(
+        `${line.at} ${line.process}: ${redactTokens(line.message)}\n`
+      );
     },
     dedupe() {
       deduping = true;
