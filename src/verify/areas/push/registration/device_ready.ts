@@ -147,7 +147,9 @@ export function settleToken(
       ? {
           token: held,
           fromGiven: false,
-          note: `--token ignored: it differs from the token this device holds (${cut(given)}, not ${cut(held)})`,
+          note: `--token ignored: it differs from the token this device holds (${cut(
+            given
+          )}, not ${cut(held)})`,
         }
       : { token: held, fromGiven: false };
   }

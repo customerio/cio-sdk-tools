@@ -61,7 +61,7 @@ Arrival is read from the OS wherever it can be: the simulator's notification sto
 | `--platform <ios\|android>` | When the folder holds both projects. |
 | `--ios-target`, `--ios-configuration`, `--android-module`, `--android-app-id` | When the project builds several apps. |
 | `--watch-registration` | Watch the install, token and login happen, instead of reading what they left behind. |
-| `--user <id>`, `--token <token>` | The identified user and the push token, when the tool can't read them off the device. |
+| `--user <id>`, `--token <token>` | The identified user and the push token, when the tool can't read them off the device. A token the device holds wins over `--token`, and the report says so when they differ. |
 | `--evidence-dir <dir>` | Keep the device logs and screenshots there. |
 | `--json` | The report on stdout. Implies `--non-interactive`. |
 | `--report <file>` | The report written to a file as well. |
@@ -104,7 +104,7 @@ A run is unattended under `--json`, `--non-interactive`, or without a terminal, 
 |---|---|---|
 | 0 | Everything asked for passed. | Say what the depth proves (see [Depths](#depths)), and nothing more. |
 | 20 | The integration is broken. | Each blocker in `causes[]` has the fix. |
-| 21 | Nothing failed, but something couldn't be proven. | With `rerunUnproven` in the report, run it: it retries only those app states. Without it, a step before the pushes couldn't run: read `causes[]` (for example `workspace.cio_unavailable`), fix what it names, and run the same command again. |
+| 21 | Nothing failed, but something couldn't be proven. | With `rerunUnproven` in the report, run it: it retries only those app states. Without it, a step before the pushes couldn't run: read `causes[]` (for example `workspace.cio_unavailable`), fix what it names, and run the same command again. When `causes[]` is empty (no device found, a workspace that could not be resolved), read the text of the skipped section instead. |
 | 2 | Bad input: a missing or unknown option, no project found. | stderr names the option. |
 | 1, 3, 4, 5 | The tool couldn't run: an error, the `cio` login, a permission, the API. | Not a verdict on the integration. Read the stderr envelope. |
 
@@ -118,7 +118,7 @@ A simulator can lose its link to Apple's push servers and keep reporting itself 
 
 ### `--verbose`
 
-For debugging the tool, not for the fix. It adds the evidence behind each finding (log lines, paths, delivery ids, timings, the commands the tool ran), and keeps the device logs. Device tokens are cut to their first 12 characters there too.
+For debugging the tool, not for the fix. It adds the evidence behind each finding (log lines, paths, delivery ids, timings, the commands the tool ran), and keeps the device logs. Device tokens, and a Firebase Installation ID registered as one, are cut to their first 12 characters there too.
 
 ## Output
 
@@ -350,7 +350,7 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
 - **`wiring.init_not_at_launch`** · blocker — CustomerIO.initialize runs where nothing guarantees it runs before a push arrives: a SwiftUI view body on iOS, which is re-evaluated on every redraw, or an Activity on Android, which a push never starts.
   Move initialization to app launch: the app delegate launch method or the App type initializer on iOS, Application.onCreate on Android. https://www.customer.io/docs/sdk/
 - **`wiring.google_services_unverified`** · warning — google-services.json was found, but the tool could not tell whether the one this build reads lists the app's package: its applicationId could not be resolved, or the build's variant is unknown and the files disagree.
-  Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: a file in src/<buildType>/ or src/<flavor>/ wins over the module's own. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
+  Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: the first file Gradle finds wins, from src/<flavor>/<buildType>/ down to src/<flavor>/, src/<buildType>/, src/<flavor><BuildType>/ and then the module's own. src/main/ is never read. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
 - **`wiring.init_launch_unproven`** · warning — CustomerIO.initialize was found, but no path from a launch method to it could be resolved.
   Nothing to fix if initialization runs at launch through a helper the tool could not follow. Worth a glance: initialization that runs later than launch loses pushes that arrive before it.
 - **`wiring.nse_missing`** · blocker — The project has no Notification Service Extension target.

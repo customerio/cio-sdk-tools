@@ -60,7 +60,7 @@ export const CAUSES: Record<string, PushCause> = {
     summary:
       "google-services.json was found, but the tool could not tell whether the one this build reads lists the app's package: its applicationId could not be resolved, or the build's variant is unknown and the files disagree.",
     remedy:
-      "Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: a file in src/<buildType>/ or src/<flavor>/ wins over the module's own. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way.",
+      "Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: the first file Gradle finds wins, from src/<flavor>/<buildType>/ down to src/<flavor>/, src/<buildType>/, src/<flavor><BuildType>/ and then the module's own. src/main/ is never read. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way.",
     docs: ANDROID_PUSH_DOCS,
   },
   'wiring.init_launch_unproven': {

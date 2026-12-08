@@ -291,19 +291,14 @@ export function googleServicesCheck(
   // A known variant with no file where Gradle looks: the build has none to read, whatever
   // other source sets hold.
   if (used.identified && used.searched) {
-    return fail(
-      'google_services',
-      label,
-      'wiring.google_services_missing',
-      [
-        `the ${variantName} build searches ${used.searched
-          .map((folder) => folder || 'the module root')
-          .join(', ')} under ${model.appModuleName}, and finds none`,
-        ...(files.length > 0
-          ? [`files elsewhere in the module: ${files.map(where).join(', ')}`]
-          : []),
-      ]
-    );
+    return fail('google_services', label, 'wiring.google_services_missing', [
+      `the ${variantName} build searches ${used.searched
+        .map((folder) => folder || 'the module root')
+        .join(', ')} under ${model.appModuleName}, and finds none`,
+      ...(files.length > 0
+        ? [`files elsewhere in the module: ${files.map(where).join(', ')}`]
+        : []),
+    ]);
   }
 
   // The variant is not known, so any of the files could be the one: all of them listing the
