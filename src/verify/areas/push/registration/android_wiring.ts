@@ -5,6 +5,7 @@ import {
   GoogleServicesFile,
   PUSH_MODULE_NAMES,
   androidSdkVersion,
+  googleServicesFolders,
   googleServicesFor,
   loadAndroidProject,
   resolveInitAtLaunch,
@@ -239,7 +240,18 @@ export function googleServicesCheck(
       'google_services',
       'google-services.json is present and matches this app',
       'wiring.google_services_missing',
-      [`looked in ${model.appModuleName}`]
+      [
+        `looked in ${model.appModuleName}`,
+        ...(googleServicesFolders(variantName)
+          ? [
+              `the ${variantName} build searches ${googleServicesFolders(
+                variantName
+              )!
+                .map((folder) => folder || 'the module root')
+                .join(', ')}`,
+            ]
+          : []),
+      ]
     );
   }
 
@@ -275,6 +287,23 @@ export function googleServicesCheck(
           `in ${where(used.file)}, the file the ${variantName} build reads`,
         ])
       : mismatch(applicationId, label, [used.file], listed);
+  }
+  // A known variant with no file where Gradle looks: the build has none to read, whatever
+  // other source sets hold.
+  if (used.identified && used.searched) {
+    return fail(
+      'google_services',
+      label,
+      'wiring.google_services_missing',
+      [
+        `the ${variantName} build searches ${used.searched
+          .map((folder) => folder || 'the module root')
+          .join(', ')} under ${model.appModuleName}, and finds none`,
+        ...(files.length > 0
+          ? [`files elsewhere in the module: ${files.map(where).join(', ')}`]
+          : []),
+      ]
+    );
   }
 
   // The variant is not known, so any of the files could be the one: all of them listing the

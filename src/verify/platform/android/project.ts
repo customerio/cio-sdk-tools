@@ -491,58 +491,84 @@ export interface GoogleServicesFile {
 }
 
 /**
- * The google-services.json Gradle's plugin reads for a variant: the first that exists, deepest
- * folder first, the module's own last (GoogleServicesPlugin.getJsonLocations). So a
- * `src/debug/` file beats the module-level one for the debug build, whatever the module-level
- * one lists.
+ * The folder a google-services.json sits in, relative to the module and always with `/`, so
+ * it matches the plugin's own location strings on Windows too.
+ */
+export function folderWithin(
+  api: Pick<typeof path, 'relative' | 'dirname' | 'sep'>,
+  appModulePath: string,
+  file: string
+): string {
+  return api
+    .relative(appModulePath, api.dirname(file))
+    .split(api.sep)
+    .join('/');
+}
+
+/**
+ * The folders Gradle's plugin searches for a variant, first read first
+ * (GoogleServicesPlugin.getJsonLocations): `src/<flavor>/<buildType>`, `src/<buildType>/<flavor>`,
+ * `src/<flavor>`, `src/<buildType>`, `src/<flavor><BuildType>`, then the module's own (`''`).
+ * An unflavored build reads `src/<buildType>`, `src`, then the module's. `src/main` is never read.
  *
  * Only a variant with no flavor (`debug`) or one flavor (`fidDebug`) is placed. A variant
  * named with several words before the build type may be two flavors from two dimensions, and
  * the plugin searches each, so it is left unplaced rather than guessed at.
  */
+export function googleServicesFolders(
+  variantName?: string
+): string[] | undefined {
+  const words = variantName?.match(/[A-Za-z][a-z0-9]*|[A-Z]+(?![a-z])/g);
+  if (!variantName || !words) return undefined;
+  const buildType = words[words.length - 1].toLowerCase();
+  const flavors = words.slice(0, -1);
+  if (flavors.length > 1) return undefined;
+  const flavor = flavors[0]?.toLowerCase();
+  const capitalized = buildType.charAt(0).toUpperCase() + buildType.slice(1);
+  return flavor
+    ? [
+        `src/${flavor}/${buildType}`,
+        `src/${buildType}/${flavor}`,
+        `src/${flavor}`,
+        `src/${buildType}`,
+        `src/${flavor}${capitalized}`,
+        '',
+      ]
+    : [`src/${buildType}`, 'src', ''];
+}
+
+/**
+ * The google-services.json Gradle's plugin reads for a variant: the first that exists in
+ * {@link googleServicesFolders}. So a `src/debug/` file beats the module-level one for the
+ * debug build, whatever the module-level one lists. `searched` names the folders, for a
+ * variant that has no file in any of them.
+ */
 export function googleServicesFor(
   files: GoogleServicesFile[],
   appModulePath: string,
   variantName?: string
-): { identified: boolean; file?: GoogleServicesFile } {
-  const words = variantName?.match(/[A-Za-z][a-z0-9]*|[A-Z]+(?![a-z])/g);
-  if (!variantName || !words) return { identified: false };
-  const buildType = words[words.length - 1].toLowerCase();
-  const flavors = words.slice(0, -1);
-  if (flavors.length > 1) return { identified: false };
-  const flavor = flavors[0]?.toLowerCase();
-  const capitalized = buildType.charAt(0).toUpperCase() + buildType.slice(1);
-  const order = flavor
-    ? [
-        `src/${flavor}/${buildType}`,
-        `src/${buildType}/${flavor}`,
-        `src/${flavor}${capitalized}`,
-        `src/${flavor}`,
-        `src/${buildType}`,
-      ]
-    : [`src/${buildType}`];
-  // The module's own file, and a `src/main` one this tool has always read, come last.
-  order.push('', 'src/main');
+): { identified: boolean; file?: GoogleServicesFile; searched?: string[] } {
+  const order = googleServicesFolders(variantName);
+  if (!order) return { identified: false };
   const byFolder = new Map(
-    files.map((file) => [
-      path.relative(appModulePath, path.dirname(file.path)),
-      file,
-    ])
+    files.map((file) => [folderWithin(path, appModulePath, file.path), file])
   );
   for (const folder of order) {
     const found = byFolder.get(folder);
     if (found) return { identified: true, file: found };
   }
-  return { identified: true };
+  return { identified: true, searched: order };
 }
 
 async function readGoogleServices(appModulePath: string): Promise<{
   googleServices?: GoogleServicesFile;
   googleServicesFiles?: GoogleServicesFile[];
 }> {
+  // The module's own, then `src/` itself (an unflavored build reads it), then the variant
+  // source sets. Gradle never reads `src/main`.
   const candidates = [
     path.join(appModulePath, 'google-services.json'),
-    path.join(appModulePath, 'src', 'main', 'google-services.json'),
+    path.join(appModulePath, 'src', 'google-services.json'),
   ];
   // A variant's own source sets, one and two levels down: `src/debug/`, `src/free/`,
   // `src/freeDebug/`, `src/free/debug/`. Test source sets are not the app.

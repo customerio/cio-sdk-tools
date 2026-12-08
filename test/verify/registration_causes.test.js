@@ -466,6 +466,60 @@ test("the google-services.json Gradle reads for the variant decides, not any fil
   assert.strictEqual(googleServicesCheck(agreeing, 'com.example.app').verdict, 'pass');
 });
 
+test("google-services.json is read in the order Gradle's plugin searches, and no file for a known variant is missing", async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { loadAndroidProject } = require('../../dist/verify/platform/android/project');
+  const services = (name) => JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: name } } }] });
+  const project = async (files) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    const write = (relative, text) => {
+      fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      fs.writeFileSync(path.join(root, relative), text);
+    };
+    write('settings.gradle', "include ':app'");
+    write('app/build.gradle', "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId 'com.example.app' } }");
+    for (const [relative, name] of Object.entries(files)) write(`app/${relative}/google-services.json`, services(name));
+    return loadAndroidProject(path.join(root, 'app'));
+  };
+  const verdict = (model, variant) => {
+    const check = googleServicesCheck(model, 'com.example.app', variant);
+    return [check.verdict, check.cause];
+  };
+  const ok = ['pass', undefined];
+  const mismatch = ['fail', 'wiring.google_services_package_mismatch'];
+
+  // freeDebug: src/free/debug, src/debug/free, src/free, src/debug, src/freeDebug, then the module's.
+  assert.deepStrictEqual(verdict(await project({ 'src/free': 'com.example.app', 'src/freeDebug': 'com.example.stale' }), 'freeDebug'), ok, 'src/free is read before src/freeDebug');
+  assert.deepStrictEqual(verdict(await project({ 'src/debug': 'com.example.app', 'src/freeDebug': 'com.example.stale' }), 'freeDebug'), ok, 'src/debug is read before src/freeDebug');
+  assert.deepStrictEqual(verdict(await project({ 'src/free/debug': 'com.example.app', 'src/debug/free': 'com.example.stale' }), 'freeDebug'), ok);
+  assert.deepStrictEqual(verdict(await project({ 'src/debug/free': 'com.example.app', 'src/free': 'com.example.stale' }), 'freeDebug'), ok);
+  assert.deepStrictEqual(verdict(await project({ 'src/freeDebug': 'com.example.app', '': 'com.example.stale' }), 'freeDebug'), ok, 'src/freeDebug is read before the module root');
+  // An unflavored build reads src/debug, then src/, then the module's.
+  assert.deepStrictEqual(verdict(await project({ 'src/debug': 'com.example.stale', src: 'com.example.app' }), 'debug'), mismatch);
+  assert.deepStrictEqual(verdict(await project({ src: 'com.example.app', '': 'com.example.stale' }), 'debug'), ok, 'src/ is read before the module root');
+
+  // Gradle never reads src/main, and a known variant with no file in its locations is missing.
+  for (const files of [{ 'src/main': 'com.example.app' }, { 'src/release': 'com.example.app' }, { 'src/paid': 'com.example.app' }]) {
+    const check = googleServicesCheck(await project(files), 'com.example.app', 'freeDebug');
+    assert.deepStrictEqual([check.verdict, check.cause], ['fail', 'wiring.google_services_missing'], JSON.stringify(files));
+    assert.match(check.evidence.join(' '), /src\/free\/debug/);
+    assert.match(check.evidence.join(' '), /module root|app\/google-services\.json|, app/);
+  }
+  // With no variant known the files are still compared, as before.
+  assert.strictEqual(googleServicesCheck(await project({ 'src/release': 'com.example.app' }), 'com.example.app').verdict, 'pass');
+});
+
+test('the folder a google-services.json sits in is the same key on Windows', () => {
+  const path = require('path');
+  const { googleServicesFor, folderWithin } = require('../../dist/verify/platform/android/project');
+  assert.strictEqual(folderWithin(path.win32, 'C:\\proj\\app', 'C:\\proj\\app\\src\\debug\\google-services.json'), 'src/debug');
+  assert.strictEqual(folderWithin(path.win32, 'C:\\proj\\app', 'C:\\proj\\app\\google-services.json'), '');
+  assert.strictEqual(folderWithin(path.posix, '/proj/app', '/proj/app/src/free/debug/google-services.json'), 'src/free/debug');
+  assert.strictEqual(typeof googleServicesFor, 'function');
+});
+
 test("POST_NOTIFICATIONS under an installed wrapper whose Gradle can't be read is a warning", () => {
   const { notificationPermissionCheck } = require('../../dist/verify/areas/push/registration/android_wiring');
   const check = notificationPermissionCheck({
