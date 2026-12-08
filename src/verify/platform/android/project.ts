@@ -774,7 +774,13 @@ export function resolveInitAtLaunch(
     };
   }
 
-  const initFiles = new Set(model.initSites.map((site) => site.file));
+  // A call inside an Activity or Fragment is not reached by the Application naming that
+  // class (an `is MainActivity` check, an import): only a call outside them can run first.
+  const initFiles = new Set(
+    model.initSites
+      .filter((site) => !ANDROID_UI_CLASS.test(site.scope))
+      .map((site) => site.file)
+  );
   if (initFiles.has(appSource.path)) {
     return {
       verdict: true,
