@@ -32,6 +32,23 @@ const { redactTokens } = require('../../dist/verify/core/redact');
 
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
 
+test('a Firebase Installation ID registered as the token is cut by the label the SDK logs it under', () => {
+  const FID = 'fL3n0Wq7TdKm2xYpA9bZcE';
+  const lines = [
+    `D/[CIO]( 100): Storing device token: ${FID}`,
+    `D/[CIO]( 100): Registering device token: ${FID} for the profile`,
+    `D/[CIO]( 100): TrackPushMetricEvent(deliveryId=abc, deviceToken=${FID}, event=opened)`,
+    `D/[CIO]( 100): Data: {deviceToken=${FID}, title=x}`,
+  ];
+  for (const line of lines) {
+    const out = redactTokens(line);
+    assert.ok(!out.includes(FID.slice(13)), `kept more than 12 characters: ${out}`);
+    assert.ok(out.includes(`${FID.slice(0, 12)}…`), out);
+  }
+  assert.strictEqual(redactTokens('Storing device token: none'), 'Storing device token: none');
+  assert.strictEqual(redactTokens('device token: registered'), 'device token: registered');
+});
+
 test('a token in an SDK line is cut to its first 12 characters wherever it sits', () => {
   assert.match(redactTokens(stateLine(FCM)), new RegExp(`token=${FCM.slice(0, 12)}…( |$)`));
   assert.ok(!redactTokens(stateLine(FCM)).includes(FCM.slice(13)), 'no more of the token than that');
