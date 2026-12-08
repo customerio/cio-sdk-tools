@@ -402,3 +402,186 @@ test("POST_NOTIFICATIONS merged in from Firebase Messaging counts, and an unread
   });
   assert.deepStrictEqual([unread.verdict, unread.cause], ['skip', 'wiring.wrapper_not_installed']);
 });
+
+test("google-services.json in a variant's source set, for the installed variant's package, passes", async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { loadAndroidProject } = require('../../dist/verify/platform/android/project');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  const write = (relative, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+    fs.writeFileSync(path.join(root, relative), text);
+  };
+  const services = (name) => JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: name } } }] });
+  write('settings.gradle', "include ':app'");
+  write('app/build.gradle', "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId 'com.example.app' } }");
+  write('app/src/debug/google-services.json', services('com.example.app.debug'));
+  write('app/src/free/release/google-services.json', services('com.example.app.free'));
+  const model = await loadAndroidProject(path.join(root, 'app'));
+  // The build reads the file for its variant: src/debug/ for debug, src/free/release/ for freeRelease.
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app.debug', 'debug').verdict, 'pass');
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app.free', 'freeRelease').verdict, 'pass');
+  // Against the base id that no file lists, it is still a mismatch, never "missing".
+  assert.strictEqual(googleServicesCheck(model, undefined, 'debug').cause, 'wiring.google_services_package_mismatch');
+});
+
+test("the google-services.json Gradle reads for the variant decides, not any file that happens to match", async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { loadAndroidProject } = require('../../dist/verify/platform/android/project');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  const write = (relative, text) => {
+    fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+    fs.writeFileSync(path.join(root, relative), text);
+  };
+  const services = (name) => JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: name } } }] });
+  write('settings.gradle', "include ':app'");
+  write('app/build.gradle', "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId 'com.example.app' } }");
+  // The module-level file matches; the debug source set's lists the wrong package.
+  write('app/google-services.json', services('com.example.app'));
+  write('app/src/debug/google-services.json', services('com.example.other'));
+  const model = await loadAndroidProject(path.join(root, 'app'));
+  // Debug reads src/debug/, so it fails; release has none of its own and reads the module's.
+  const debug = googleServicesCheck(model, 'com.example.app', 'debug');
+  assert.deepStrictEqual([debug.verdict, debug.cause], ['fail', 'wiring.google_services_package_mismatch']);
+  assert.match(debug.evidence.join(' '), /src\/debug\/google-services\.json: com\.example\.other/);
+  assert.strictEqual(googleServicesCheck(model, 'com.example.app', 'release').verdict, 'pass');
+  // A flavor's file beats the module's too, and two dimensions are not guessed at.
+  write('app/src/free/google-services.json', services('com.example.app.free'));
+  const withFlavor = await loadAndroidProject(path.join(root, 'app'));
+  assert.strictEqual(googleServicesCheck(withFlavor, 'com.example.app.free', 'freeRelease').verdict, 'pass');
+  assert.strictEqual(googleServicesCheck(withFlavor, 'com.example.app', 'freeRelease').cause, 'wiring.google_services_package_mismatch');
+  const unknown = googleServicesCheck(withFlavor, 'com.example.app', 'freeUsRelease');
+  assert.deepStrictEqual([unknown.verdict, unknown.cause], ['warn', 'wiring.google_services_unverified']);
+  // No variant known and the files disagree: unverified, not a pass and not a failure.
+  const noVariant = googleServicesCheck(model, 'com.example.app');
+  assert.deepStrictEqual([noVariant.verdict, noVariant.cause], ['warn', 'wiring.google_services_unverified']);
+  assert.match(noVariant.evidence.join(' '), /could not be told/);
+  // Files that all list the package agree, whatever the variant.
+  write('app/src/debug/google-services.json', services('com.example.app'));
+  fs.rmSync(path.join(root, 'app/src/free'), { recursive: true });
+  const agreeing = await loadAndroidProject(path.join(root, 'app'));
+  assert.strictEqual(googleServicesCheck(agreeing, 'com.example.app').verdict, 'pass');
+});
+
+test("google-services.json is read in the order Gradle's plugin searches, and no file for a known variant is missing", async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { loadAndroidProject } = require('../../dist/verify/platform/android/project');
+  const services = (name) => JSON.stringify({ client: [{ client_info: { android_client_info: { package_name: name } } }] });
+  const project = async (files) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    const write = (relative, text) => {
+      fs.mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
+      fs.writeFileSync(path.join(root, relative), text);
+    };
+    write('settings.gradle', "include ':app'");
+    write('app/build.gradle', "apply plugin: 'com.android.application'\nandroid { defaultConfig { applicationId 'com.example.app' } }");
+    for (const [relative, name] of Object.entries(files)) write(`app/${relative}/google-services.json`, services(name));
+    return loadAndroidProject(path.join(root, 'app'));
+  };
+  const verdict = (model, variant) => {
+    const check = googleServicesCheck(model, 'com.example.app', variant);
+    return [check.verdict, check.cause];
+  };
+  const ok = ['pass', undefined];
+  const mismatch = ['fail', 'wiring.google_services_package_mismatch'];
+
+  // freeDebug: src/free/debug, src/debug/free, src/free, src/debug, src/freeDebug, then the module's.
+  assert.deepStrictEqual(verdict(await project({ 'src/free': 'com.example.app', 'src/freeDebug': 'com.example.stale' }), 'freeDebug'), ok, 'src/free is read before src/freeDebug');
+  assert.deepStrictEqual(verdict(await project({ 'src/debug': 'com.example.app', 'src/freeDebug': 'com.example.stale' }), 'freeDebug'), ok, 'src/debug is read before src/freeDebug');
+  assert.deepStrictEqual(verdict(await project({ 'src/free/debug': 'com.example.app', 'src/debug/free': 'com.example.stale' }), 'freeDebug'), ok);
+  assert.deepStrictEqual(verdict(await project({ 'src/debug/free': 'com.example.app', 'src/free': 'com.example.stale' }), 'freeDebug'), ok);
+  assert.deepStrictEqual(verdict(await project({ 'src/freeDebug': 'com.example.app', '': 'com.example.stale' }), 'freeDebug'), ok, 'src/freeDebug is read before the module root');
+  // An unflavored build reads src/debug, then src/, then the module's.
+  assert.deepStrictEqual(verdict(await project({ 'src/debug': 'com.example.stale', src: 'com.example.app' }), 'debug'), mismatch);
+  assert.deepStrictEqual(verdict(await project({ src: 'com.example.app', '': 'com.example.stale' }), 'debug'), ok, 'src/ is read before the module root');
+
+  // Gradle never reads src/main, and a known variant with no file in its locations is missing.
+  for (const files of [{ 'src/main': 'com.example.app' }, { 'src/release': 'com.example.app' }, { 'src/paid': 'com.example.app' }]) {
+    const check = googleServicesCheck(await project(files), 'com.example.app', 'freeDebug');
+    assert.deepStrictEqual([check.verdict, check.cause], ['fail', 'wiring.google_services_missing'], JSON.stringify(files));
+    assert.match(check.evidence.join(' '), /src\/free\/debug/);
+    assert.match(check.evidence.join(' '), /module root|app\/google-services\.json|, app/);
+  }
+  // With no variant known the files are still compared, as before.
+  assert.strictEqual(googleServicesCheck(await project({ 'src/release': 'com.example.app' }), 'com.example.app').verdict, 'pass');
+});
+
+test('the folder a google-services.json sits in is the same key on Windows', () => {
+  const path = require('path');
+  const { googleServicesFor, folderWithin } = require('../../dist/verify/platform/android/project');
+  assert.strictEqual(folderWithin(path.win32, 'C:\\proj\\app', 'C:\\proj\\app\\src\\debug\\google-services.json'), 'src/debug');
+  assert.strictEqual(folderWithin(path.win32, 'C:\\proj\\app', 'C:\\proj\\app\\google-services.json'), '');
+  assert.strictEqual(folderWithin(path.posix, '/proj/app', '/proj/app/src/free/debug/google-services.json'), 'src/free/debug');
+  assert.strictEqual(typeof googleServicesFor, 'function');
+});
+
+test("POST_NOTIFICATIONS under an installed wrapper whose Gradle can't be read is a warning", () => {
+  const { notificationPermissionCheck } = require('../../dist/verify/areas/push/registration/android_wiring');
+  const check = notificationPermissionCheck({
+    manifest: '<manifest/>',
+    gradle: 'targetSdk 35',
+    sdkModules: [],
+    wrapper: { name: 'customerio-reactnative', declared: true, directory: '/x', sdkModules: [], sdkModulesRead: false },
+  });
+  assert.deepStrictEqual([check.verdict, check.cause], ['warn', 'wiring.wrapper_build_unread']);
+});
+
+test('an init the tool could not follow, beside a leftover call, is unproven rather than not at launch', () => {
+  const { initializationChecks } = require('../../dist/verify/areas/push/registration/project_wiring');
+  const site = (runsAtLaunch, scope) => ({ file: 'App.swift', line: 3, scope, runsAtLaunch });
+  const checks = initializationChecks({ files: 2, initSites: [site('unknown', 'AppSetup.start'), site(false, 'ContentView.body')] });
+  assert.deepStrictEqual(
+    checks.map((check) => [check.id, check.verdict, check.cause]),
+    [
+      ['init_at_launch', 'warn', 'wiring.init_launch_unproven'],
+      ['init_outside_launch', 'warn', 'wiring.init_also_outside_launch'],
+    ]
+  );
+});
+
+test("a token read from the profile is a warning, and can't prove the link it came from", () => {
+  const { deviceReady } = require('../../dist/verify/areas/push/registration/device_ready');
+  const { androidDeviceReady } = require('../../dist/verify/areas/push/registration/android_device');
+  const { deviceLinkChecks } = require('../../dist/verify/areas/push/registration/profile_linked');
+  const token = 'a'.repeat(64);
+  const fromProfile = ["Customer.io: the profile's one iOS device for this app"];
+  const ios = deviceReady(
+    {
+      target: { kind: 'simulator', name: 'iPhone 16', udid: 'U1', state: 'booted' },
+      usable: [],
+      ambiguous: [],
+      installed: true,
+      preferences: {},
+      sdk: { pushDeviceToken: token, tokenFromProfile: true, userId: 'u', sources: fromProfile, stores: { sdk: false, context: true, cdp: false } },
+    },
+    'io.example.app'
+  );
+  const iosToken = ios.checks.find((check) => check.id === 'token_registered');
+  assert.deepStrictEqual([iosToken.verdict, iosToken.cause], ['warn', 'device.token_from_profile']);
+  const android = androidDeviceReady(
+    {
+      target: { serial: 'emulator-5554', state: 'device' },
+      usable: [],
+      ambiguous: [],
+      installed: true,
+      sdk: { deviceToken: token, tokenFromProfile: true, userId: 'u', sources: [], stores: { sdk: false, context: false, cdp: true } },
+    },
+    'io.example.app',
+    false
+  );
+  const androidToken = android.checks.find((check) => check.id === 'token_registered');
+  assert.deepStrictEqual([androidToken.verdict, androidToken.cause], ['warn', 'device.token_from_profile']);
+  const profile = { cioId: 'c1', identifiers: {}, devices: [{ id: token, platform: 'ios' }] };
+  const [link] = deviceLinkChecks(profile, { token, tokenFromProfile: true });
+  assert.deepStrictEqual([link.verdict, link.cause], ['skip', 'device.token_from_profile']);
+  // Through the ladder the run is unproven, never a pass.
+  const ladder = new Ladder();
+  ladder.adopt({ id: 'profile_linked', title: 'Profile linked', checks: [link] });
+  assert.strictEqual(ladder.exitCode, EXIT.inconclusive);
+  assert.strictEqual(deviceLinkChecks(profile, { token })[0].verdict, 'pass');
+});

@@ -37,7 +37,13 @@ export interface AndroidProjectModel {
   gradle: string;
   /** `io.customer.android` modules declared anywhere in the build files. */
   sdkModules: string[];
-  googleServices?: { path: string; packageNames: string[] };
+  googleServices?: GoogleServicesFile;
+  /**
+   * Every google-services.json the module holds: the module's own, then each source set's
+   * (`src/debug/`, `src/<flavor>/`, `src/<flavor>/<buildType>/`, …), which the Google
+   * services plugin prefers for its variant.
+   */
+  googleServicesFiles?: GoogleServicesFile[];
   sources: SourceFile[];
   initSites: InitSite[];
   /** A `FirebaseMessagingService` the app declares itself, if any. */
@@ -108,7 +114,7 @@ export async function loadAndroidProject(
     manifestPath: manifest ? manifestPath : undefined,
     gradle,
     sdkModules: sdkModulesFrom(gradle),
-    googleServices: await readGoogleServices(chosen),
+    ...(await readGoogleServices(chosen)),
     sources,
     initSites: initSitesFrom(sources),
     wrapper: await loadAndroidWrapper(chosen),
@@ -479,13 +485,105 @@ export function applicationClassFrom(manifest?: string): string | undefined {
   return match?.[1];
 }
 
-async function readGoogleServices(
-  appModulePath: string
-): Promise<AndroidProjectModel['googleServices']> {
-  for (const candidate of [
+export interface GoogleServicesFile {
+  path: string;
+  packageNames: string[];
+}
+
+/**
+ * The folder a google-services.json sits in, relative to the module and always with `/`, so
+ * it matches the plugin's own location strings on Windows too.
+ */
+export function folderWithin(
+  api: Pick<typeof path, 'relative' | 'dirname' | 'sep'>,
+  appModulePath: string,
+  file: string
+): string {
+  return api
+    .relative(appModulePath, api.dirname(file))
+    .split(api.sep)
+    .join('/');
+}
+
+/**
+ * The folders Gradle's plugin searches for a variant, first read first
+ * (GoogleServicesPlugin.getJsonLocations): `src/<flavor>/<buildType>`, `src/<buildType>/<flavor>`,
+ * `src/<flavor>`, `src/<buildType>`, `src/<flavor><BuildType>`, then the module's own (`''`).
+ * An unflavored build reads `src/<buildType>`, `src`, then the module's. `src/main` is never read.
+ *
+ * Only a variant with no flavor (`debug`) or one flavor (`fidDebug`) is placed. A variant
+ * named with several words before the build type may be two flavors from two dimensions, and
+ * the plugin searches each, so it is left unplaced rather than guessed at.
+ */
+export function googleServicesFolders(
+  variantName?: string
+): string[] | undefined {
+  const words = variantName?.match(/[A-Za-z][a-z0-9]*|[A-Z]+(?![a-z])/g);
+  if (!variantName || !words) return undefined;
+  const buildType = words[words.length - 1].toLowerCase();
+  const flavors = words.slice(0, -1);
+  if (flavors.length > 1) return undefined;
+  const flavor = flavors[0]?.toLowerCase();
+  const capitalized = buildType.charAt(0).toUpperCase() + buildType.slice(1);
+  return flavor
+    ? [
+        `src/${flavor}/${buildType}`,
+        `src/${buildType}/${flavor}`,
+        `src/${flavor}`,
+        `src/${buildType}`,
+        `src/${flavor}${capitalized}`,
+        '',
+      ]
+    : [`src/${buildType}`, 'src', ''];
+}
+
+/**
+ * The google-services.json Gradle's plugin reads for a variant: the first that exists in
+ * {@link googleServicesFolders}. So a `src/debug/` file beats the module-level one for the
+ * debug build, whatever the module-level one lists. `searched` names the folders, for a
+ * variant that has no file in any of them.
+ */
+export function googleServicesFor(
+  files: GoogleServicesFile[],
+  appModulePath: string,
+  variantName?: string
+): { identified: boolean; file?: GoogleServicesFile; searched?: string[] } {
+  const order = googleServicesFolders(variantName);
+  if (!order) return { identified: false };
+  const byFolder = new Map(
+    files.map((file) => [folderWithin(path, appModulePath, file.path), file])
+  );
+  for (const folder of order) {
+    const found = byFolder.get(folder);
+    if (found) return { identified: true, file: found };
+  }
+  return { identified: true, searched: order };
+}
+
+async function readGoogleServices(appModulePath: string): Promise<{
+  googleServices?: GoogleServicesFile;
+  googleServicesFiles?: GoogleServicesFile[];
+}> {
+  // The module's own, then `src/` itself (an unflavored build reads it), then the variant
+  // source sets. Gradle never reads `src/main`.
+  const candidates = [
     path.join(appModulePath, 'google-services.json'),
-    path.join(appModulePath, 'src', 'main', 'google-services.json'),
-  ]) {
+    path.join(appModulePath, 'src', 'google-services.json'),
+  ];
+  // A variant's own source sets, one and two levels down: `src/debug/`, `src/free/`,
+  // `src/freeDebug/`, `src/free/debug/`. Test source sets are not the app.
+  const src = path.join(appModulePath, 'src');
+  for (const first of await fs.readdir(src).catch(() => [] as string[])) {
+    if (first === 'main' || /^(?:test|androidTest)/.test(first)) continue;
+    candidates.push(path.join(src, first, 'google-services.json'));
+    for (const second of await fs
+      .readdir(path.join(src, first))
+      .catch(() => [] as string[])) {
+      candidates.push(path.join(src, first, second, 'google-services.json'));
+    }
+  }
+  const files: GoogleServicesFile[] = [];
+  for (const candidate of candidates) {
     const text = await fs.readFile(candidate, 'utf8').catch(() => undefined);
     if (!text) continue;
     try {
@@ -497,12 +595,14 @@ async function readGoogleServices(
       const packageNames = (parsed.client ?? [])
         .map((client) => client.client_info?.android_client_info?.package_name)
         .filter((name): name is string => Boolean(name));
-      return { path: candidate, packageNames };
+      files.push({ path: candidate, packageNames });
     } catch {
-      return { path: candidate, packageNames: [] };
+      files.push({ path: candidate, packageNames: [] });
     }
   }
-  return undefined;
+  return files.length > 0
+    ? { googleServices: files[0], googleServicesFiles: files }
+    : {};
 }
 
 async function readSources(appModulePath: string): Promise<SourceFile[]> {
@@ -611,8 +711,8 @@ export interface LaunchResolution {
   evidence: string[];
 }
 
-const ANDROID_UI_CLASS =
-  /extends\s+(?:\w+\.)*(?:AppCompatActivity|Activity|Fragment)\b|:\s*(?:\w+\.)*(?:AppCompatActivity|Activity|Fragment)\b/;
+/** Any Activity or Fragment base: ComponentActivity (a Compose app's default), FragmentActivity, … */
+const ANDROID_UI_CLASS = /(?:extends|:)\s*(?:\w+\.)*\w*(?:Activity|Fragment)\b/;
 
 /**
  * Does initialization run before a push can arrive?
@@ -647,10 +747,12 @@ export function resolveInitAtLaunch(
 
   // With no Application class, nothing of the app's runs before a push but the messaging
   // service itself, so an init in an Activity or Fragment is as wrong here as anywhere.
-  if (
-    !appClass &&
-    model.initSites.some((site) => ANDROID_UI_CLASS.test(site.scope))
-  ) {
+  // Only when every call is there: one the tool cannot place may be the launch one, and a
+  // leftover call in an Activity beside it must not turn "unknown" into a failure.
+  const everyInitInUi = model.initSites.every((site) =>
+    ANDROID_UI_CLASS.test(site.scope)
+  );
+  if (!appClass && everyInitInUi) {
     return {
       verdict: false,
       evidence: [
@@ -672,7 +774,13 @@ export function resolveInitAtLaunch(
     };
   }
 
-  const initFiles = new Set(model.initSites.map((site) => site.file));
+  // A call inside an Activity or Fragment is not reached by the Application naming that
+  // class (an `is MainActivity` check, an import): only a call outside them can run first.
+  const initFiles = new Set(
+    model.initSites
+      .filter((site) => !ANDROID_UI_CLASS.test(site.scope))
+      .map((site) => site.file)
+  );
   if (initFiles.has(appSource.path)) {
     return {
       verdict: true,
@@ -692,7 +800,7 @@ export function resolveInitAtLaunch(
     }
   }
 
-  if (model.initSites.some((site) => ANDROID_UI_CLASS.test(site.scope))) {
+  if (everyInitInUi) {
     return {
       verdict: false,
       evidence: [

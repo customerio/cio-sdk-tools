@@ -58,9 +58,9 @@ export const CAUSES: Record<string, PushCause> = {
     stage: 'project_wiring',
     severity: 'warning',
     summary:
-      "google-services.json was found, but the app's applicationId could not be resolved to compare it against.",
+      "google-services.json was found, but the tool could not tell whether the one this build reads lists the app's package: its applicationId could not be resolved, or the build's variant is unknown and the files disagree.",
     remedy:
-      "Check that a client in google-services.json lists the app's package name, including any flavor suffix. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way.",
+      "Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: the first file Gradle finds wins, from src/<flavor>/<buildType>/ down to src/<flavor>/, src/<buildType>/, src/<flavor><BuildType>/ and then the module's own. src/main/ is never read. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way.",
     docs: ANDROID_PUSH_DOCS,
   },
   'wiring.init_launch_unproven': {
@@ -330,6 +330,14 @@ export const CAUSES: Record<string, PushCause> = {
       "Add the Push Notifications capability so the build's entitlements carry aps-environment. Until the build says sandbox or production, a mismatch with the credential cannot be seen, and it is silent on both ends.",
     docs: IOS_PUSH_DOCS,
   },
+  'workspace.cio_unavailable': {
+    stage: 'workspace_ready',
+    severity: 'warning',
+    summary:
+      'The cio CLI is not installed or not logged in, so the workspace half of the run could not be checked.',
+    remedy:
+      'Install it with `npm install -g @customerio/cli` and run `cio auth login`, then run the same command again. The checks that read the project and the device still stand; the credential, the keys, the profile and any push need the login.',
+  },
   'workspace.lookup_failed': {
     stage: 'workspace_ready',
     severity: 'warning',
@@ -413,6 +421,14 @@ export const CAUSES: Record<string, PushCause> = {
     summary: 'The SDK has no push token stored on this target.',
     remedy:
       'Open the app, and run again: the SDK stores a token the first time the app starts with push set up. If the app has been opened, check it registers for push at launch, and background and foreground it once. Without a token there is no address to send to.',
+  },
+  'device.token_from_profile': {
+    stage: 'device_ready',
+    severity: 'warning',
+    summary:
+      "The token came from Customer.io's record of the profile's one device for this app, not from this device.",
+    remedy:
+      "The SDK's token store on the device couldn't be read, so this may be another phone's token, and it can't show this device is linked. Pass this device's token with --token, or run a debug build whose store the tool can read.",
   },
   'device.sdk_state_unreadable': {
     stage: 'device_ready',
