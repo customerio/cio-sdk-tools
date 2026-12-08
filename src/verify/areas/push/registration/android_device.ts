@@ -15,7 +15,7 @@ import {
 import { fail, pass, warn } from '../../../core/report/ladder';
 import { SdkStateLine } from '../../../platform/sdk_events';
 import { SdkVersion, versionChecked } from '../../../platform/sdk_version';
-import { GivenState, unreadState } from './device_ready';
+import { GivenState, settleToken, unreadState } from './device_ready';
 import { Check, Rung } from '../../../core/report/types';
 import { RUNG_TITLES } from '../types';
 
@@ -97,13 +97,18 @@ export async function gatherAndroidDevice(options: {
     }
   }
   const sdk = facts.sdk;
-  if (options.given?.token) {
-    sdk.deviceToken = options.given.token;
+  const settled = settleToken(
+    sdk.deviceToken ?? facts.stateLine?.token,
+    options.given?.token
+  );
+  if (settled.fromGiven) {
+    sdk.deviceToken = settled.token;
     sdk.sources.push('--token');
   } else if (!sdk.deviceToken && facts.stateLine?.token) {
     sdk.deviceToken = facts.stateLine.token;
     sdk.sources.push("the SDK's state line");
   }
+  if (settled.note) sdk.sources.push(settled.note);
   if (options.given?.userId) {
     sdk.userId = options.given.userId;
     sdk.sources.push('--user');
