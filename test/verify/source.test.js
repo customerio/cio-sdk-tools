@@ -370,3 +370,30 @@ class NotificationService: UNNotificationServiceExtension {
   const shared = initializationCheck([file('Ext/NotificationService.swift', forwarding)], [file('Ext/NotificationService.swift', forwarding), file('Shared/Boot.swift', started)]);
   assert.strictEqual(shared.verdict, 'pass');
 });
+
+test("a key the store's own settings confirm is not a guess", () => {
+  const { applyStoreSettings } = require('../../dist/verify/platform/ios/device');
+  // `plutil -p` of the settings Customer.io's CDP wrote into the store: they carry the site id.
+  const settings = `{
+  "integrations" => {
+    "Customer.io Data Pipelines" => {
+      "apiKey" => "5f660a00000000000000"
+      "siteId" => "04423b00000000000000"
+    }
+  }
+}`;
+  const named = () => ({ cdpApiKey: '5f660a00000000000000', cdpApiKeyInferred: true, sources: [], stores: { sdk: false, context: false, cdp: true } });
+  const confirmed = named();
+  applyStoreSettings(confirmed, settings);
+  assert.strictEqual(confirmed.siteId, '04423b00000000000000');
+  assert.strictEqual(confirmed.cdpApiKey, '5f660a00000000000000');
+  assert.strictEqual(confirmed.cdpApiKeyInferred, undefined, 'settings with a site id say whose store it is');
+
+  // Settings with no site id say nothing about it: the key stays a guess.
+  const silent = named();
+  applyStoreSettings(silent, '{ "integrations" => { "Segment.io" => { "apiKey" => "5f660a00000000000000" } } }');
+  assert.strictEqual(silent.siteId, undefined);
+  assert.strictEqual(silent.cdpApiKeyInferred, true);
+  applyStoreSettings(silent, undefined);
+  assert.strictEqual(silent.cdpApiKeyInferred, true);
+});

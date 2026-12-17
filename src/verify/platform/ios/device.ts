@@ -531,13 +531,24 @@ export async function readSdkState(
   state.userId ||= await plistString(cdpPath, 'segment\\.userId');
   state.anonymousId = await plistString(cdpPath, 'segment\\.anonymousId');
 
-  const settings = await nestedPlist(cdpPath, 'segment\\.settings');
-  if (settings) {
-    state.siteId = settings.match(/"siteId"\s*=>\s*"([^"]+)"/)?.[1];
-    state.cdpApiKey ||= settings.match(/"apiKey"\s*=>\s*"([^"]+)"/)?.[1];
-  }
+  applyStoreSettings(state, await nestedPlist(cdpPath, 'segment\\.settings'));
 
   return state;
+}
+
+/**
+ * What the CDP store's settings add. They carry the workspace's site id only when Customer.io
+ * issued them, which shows the store is a Customer.io SDK's, so a key guessed from the store's
+ * name is then that SDK's key and no longer a guess.
+ */
+export function applyStoreSettings(
+  state: DeviceSdkState,
+  settings: string | undefined
+): void {
+  if (!settings) return;
+  state.siteId = settings.match(/"siteId"\s*=>\s*"([^"]+)"/)?.[1];
+  state.cdpApiKey ||= settings.match(/"apiKey"\s*=>\s*"([^"]+)"/)?.[1];
+  if (state.siteId) state.cdpApiKeyInferred = undefined;
 }
 
 async function exists(file: string): Promise<boolean> {
