@@ -106,6 +106,15 @@ export const CAUSES: Record<string, PushCause> = {
       'Add the extension to the app target as a dependency and to its Embed Foundation Extensions phase. An extension that ships outside the app bundle is never launched.',
     docs: IOS_RICH_PUSH_DOCS,
   },
+  'wiring.nse_not_initialized': {
+    stage: 'project_wiring',
+    severity: 'warning',
+    summary:
+      'The notification service extension never starts the SDK, so no push it shows is counted as delivered.',
+    remedy:
+      "Start the SDK in the extension, for example `MessagingPushAPN.initializeForExtension(withConfig: …)` (or `MessagingPushFCM` for FCM) in its NotificationService. The extension is its own process, and the app's initialization does not reach it.",
+    docs: IOS_PUSH_DOCS,
+  },
   'wiring.nse_does_not_forward': {
     stage: 'project_wiring',
     severity: 'warning',

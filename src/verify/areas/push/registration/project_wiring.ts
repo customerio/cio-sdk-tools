@@ -25,6 +25,7 @@ import {
   analyzeSources,
   extensionKey,
   forwardsToSdk,
+  initializesSdk,
   readSwiftSources,
 } from '../../../platform/ios/source';
 import { WrapperSdk, loadWrapper } from '../../../platform/framework';
@@ -181,6 +182,7 @@ export async function projectWiring(input: WiringInput): Promise<WiringResult> {
     const nseSources = await nseSourcesFor(model, nse, sources);
     if (nseSources) {
       rung.checks.push(forwardingCheck(nseSources));
+      rung.checks.push(initializationCheck(nseSources, sources));
       rung.checks.push(
         await appGroupCheck(model, app, nse, nseSources, sdkVersion?.version)
       );
@@ -593,6 +595,33 @@ function forwardingCheck(nseSources: SwiftFile[]): Check {
       ...nseSources.map((file) => `searched ${file.path}`),
     ]
   );
+}
+
+/**
+ * The extension starts the SDK itself, in its own sources or in shared code it links. An
+ * extension that forwards the request to an SDK that was never started passes the forwarding
+ * check, shows the push, and records no delivery. A warning, as forwarding is: the
+ * delivered record is what proves it for real.
+ */
+export function initializationCheck(
+  nseSources: SwiftFile[],
+  allSources: SwiftFile[]
+): Check {
+  const label = 'Extension starts the SDK';
+  const own = initializesSdk(nseSources);
+  const shared = own.initializes
+    ? own
+    : initializesSdk(
+        allSources.filter((file) => !nseSources.includes(file)),
+        false
+      );
+  if (shared.initializes) {
+    return pass('nse_initializes_sdk', label, shared.site ? [shared.site] : []);
+  }
+  return warn('nse_initializes_sdk', label, 'wiring.nse_not_initialized', [
+    'no call that starts the SDK in the extension, for example MessagingPushAPN.initializeForExtension',
+    ...nseSources.map((file) => `searched ${file.path}`),
+  ]);
 }
 
 /** The first iOS SDK that shares state with its extension through an App Group. */

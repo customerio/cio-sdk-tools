@@ -332,3 +332,41 @@ test('a key taken from the name of a CDP store is marked as inferred', async () 
   assert.strictEqual(said.cdpApiKey, '1a2b3c4d00000000');
   assert.strictEqual(said.cdpApiKeyInferred, undefined, "the SDK's own word is not a guess");
 });
+
+test('an extension that forwards the request without starting the SDK is found', () => {
+  const { initializesSdk } = require('../../dist/verify/platform/ios/source');
+  const { initializationCheck } = require('../../dist/verify/areas/push/registration/project_wiring');
+  const forwarding = `
+import CioMessagingPushAPN
+class NotificationService: UNNotificationServiceExtension {
+    override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        MessagingPushAPN.shared.didReceive(request, withContentHandler: contentHandler)
+    }
+}`;
+  const started = `
+class NotificationService: UNNotificationServiceExtension {
+    override init() {
+        super.init()
+        MessagingPushAPN.initializeForExtension(withConfig: MessagingPushConfigBuilder(cdpApiKey: key).build())
+    }
+}`;
+  assert.strictEqual(initializesSdk([file('NotificationService.swift', forwarding)]).initializes, false);
+  for (const call of [
+    'MessagingPushAPN.initializeForExtension(withConfig: config)',
+    'MessagingPushFCM.initializeForExtension(withConfig: config)',
+    'MessagingPush.initializeForExtension(withConfig: config)',
+    'CustomerIO.initialize(withConfig: config)',
+  ]) {
+    assert.strictEqual(initializesSdk([file('NotificationService.swift', call)]).initializes, true, call);
+  }
+  // A call that only sits in a comment starts nothing.
+  assert.strictEqual(initializesSdk([file('NotificationService.swift', '// MessagingPushAPN.initializeForExtension(withConfig: config)')]).initializes, false);
+
+  const noInit = initializationCheck([file('Ext/NotificationService.swift', forwarding)], [file('Ext/NotificationService.swift', forwarding), file('App/AppDelegate.swift', 'CustomerIO.initialize(withConfig: config)')]);
+  assert.strictEqual(noInit.verdict, 'warn');
+  assert.strictEqual(noInit.cause, 'wiring.nse_not_initialized');
+  assert.strictEqual(initializationCheck([file('Ext/NotificationService.swift', started)], []).verdict, 'pass');
+  // Started from shared code the extension links: found there, so not flagged.
+  const shared = initializationCheck([file('Ext/NotificationService.swift', forwarding)], [file('Ext/NotificationService.swift', forwarding), file('Shared/Boot.swift', started)]);
+  assert.strictEqual(shared.verdict, 'pass');
+});

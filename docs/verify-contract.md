@@ -361,6 +361,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Targets and build settings still come from xcodebuild, which reads either format. Embedding is not exposed that way, so it is proven from the installed build instead — or not at all, if nothing is installed yet. https://developer.apple.com/documentation/xcode/updating-your-xcode-project-configuration-file-format
 - **`wiring.nse_not_embedded`** · blocker — A Notification Service Extension target exists but the app does not embed it.
   Add the extension to the app target as a dependency and to its Embed Foundation Extensions phase. An extension that ships outside the app bundle is never launched. https://www.customer.io/docs/sdk/ios/push/#rich-push
+- **`wiring.nse_not_initialized`** · warning — The notification service extension never starts the SDK, so no push it shows is counted as delivered.
+  Start the SDK in the extension, for example `MessagingPushAPN.initializeForExtension(withConfig: …)` (or `MessagingPushFCM` for FCM) in its NotificationService. The extension is its own process, and the app's initialization does not reach it. https://www.customer.io/docs/sdk/ios/push/
 - **`wiring.nse_does_not_forward`** · warning — The Notification Service Extension never hands the request to the SDK.
   Call MessagingPush.shared.didReceive(request, withContentHandler:) from didReceive. This is the invisible failure: the push still arrives and still displays, and no delivery is ever counted. https://www.customer.io/docs/sdk/ios/push/#rich-push
 - **`wiring.app_group_mismatch`** · blocker — The App Group in the extension code is not granted by the extension entitlements.
