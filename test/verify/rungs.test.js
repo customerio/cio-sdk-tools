@@ -8,6 +8,7 @@ const {
   deviceLinkChecks,
 } = require('../../dist/verify/areas/push/registration/profile_linked');
 const { Ladder } = require('../../dist/verify/core/report/ladder');
+require('../../dist/verify/areas/push/causes');
 
 const authed = { available: true, authenticated: true, accountId: '1' };
 const causes = (rung) => rung.checks.filter((c) => c.cause).map((c) => c.cause);
@@ -23,6 +24,15 @@ test('without the cio CLI the workspace rung skips and says how to get it', () =
   });
   assert.strictEqual(Ladder.verdictOf(rung), 'skip');
   assert.match(rung.skipped, /@customerio\/cli/);
+  // And names a cause, so the inconclusive result has something to act on.
+  assert.deepStrictEqual(causes(rung), ['workspace.cio_unavailable']);
+  const ladder = new Ladder();
+  ladder.adopt(rung);
+  assert.strictEqual(ladder.exitCode, 21);
+  assert.deepStrictEqual(
+    ladder.causes().map((cause) => [cause.code, cause.severity]),
+    [['workspace.cio_unavailable', 'warning']]
+  );
 });
 
 test('an unresolved workspace skips with the reason, rather than guessing one', () => {
@@ -536,4 +546,32 @@ test('--user and --token reach the run as what the person said', () => {
   const { settingsFrom } = require('../../dist/verify/areas/push/options');
   assert.deepStrictEqual(settingsFrom({ user: 'u-42', token: 'abc' }).given, { userId: 'u-42', token: 'abc' });
   assert.deepStrictEqual(settingsFrom({}).given, { userId: undefined, token: undefined });
+});
+
+test("--token never replaces the token the device holds, and says so when they differ", () => {
+  const { settleToken, fillIn } = require('../../dist/verify/areas/push/registration/device_ready');
+  const mine = 'a'.repeat(64);
+  const other = 'b'.repeat(64);
+  // The device gave nothing: --token is used.
+  assert.deepStrictEqual(settleToken(undefined, other), { token: other, fromGiven: true });
+  // The device holds one, and --token is the same or absent: the device's.
+  assert.deepStrictEqual(settleToken(mine, mine), { token: mine, fromGiven: false });
+  assert.deepStrictEqual(settleToken(mine, undefined), { token: mine, fromGiven: false });
+  // They differ: the device's, with a note naming both, cut.
+  const differ = settleToken(mine, other);
+  assert.strictEqual(differ.token, mine);
+  assert.strictEqual(differ.fromGiven, false);
+  assert.match(differ.note, /--token ignored.*differs.*holds \(bbbbbbbbbbbb…, not aaaaaaaaaaaa…\)/);
+  assert.ok(!differ.note.includes('a'.repeat(13)) && !differ.note.includes('b'.repeat(13)));
+
+  // The iOS fill-in follows it: the store's token stays, and the note is in the sources.
+  const filled = fillIn({ pushDeviceToken: mine, sources: ['prefs.plist'], stores: {} }, undefined, { token: other });
+  assert.strictEqual(filled.pushDeviceToken, mine);
+  assert.ok(filled.sources.some((source) => /--token.*differs/.test(source)));
+  assert.ok(!filled.sources.includes('--token'));
+  // From the SDK's state line too.
+  const fromLine = fillIn({ sources: [], stores: {} }, { token: mine }, { token: other });
+  assert.strictEqual(fromLine.pushDeviceToken, mine);
+  // Nothing on the device: --token fills it in.
+  assert.strictEqual(fillIn({ sources: [], stores: {} }, undefined, { token: other }).pushDeviceToken, other);
 });

@@ -116,3 +116,23 @@ test("a React Native app's forwarded lines read as the SDK's own", () => {
   const native = { at: '', process: 'app', message: '[Push] x', subsystem: 'io.customer.sdk' };
   assert.strictEqual(unwrapForwarded(native), native);
 });
+
+test('a value the log withheld as <private> is unknown, never a user, a token or a key', () => {
+  const state = (fields) => [{ at: '1', process: 'app', message: `[Init] SDK state || ev=sdk.state version=5.0.0 ${fields}` }];
+  for (const withheld of ['<private>', '%3Cprivate%3E']) {
+    assert.deepStrictEqual(latestSdkState(state(`user=${withheld} token=${withheld} key=${withheld}`)), {
+      version: '5.0.0',
+      userId: undefined,
+      anonymous: false,
+      token: undefined,
+      noToken: false,
+      keyPrefix: undefined,
+      at: '1',
+    });
+  }
+  // One field withheld leaves the others as they were said.
+  const partial = latestSdkState(state('user=u%2042 token=<private> key=1a2b3c4d'));
+  assert.strictEqual(partial.userId, 'u 42');
+  assert.strictEqual(partial.token, undefined);
+  assert.strictEqual(partial.noToken, false);
+});

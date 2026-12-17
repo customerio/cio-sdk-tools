@@ -1,8 +1,12 @@
+import * as path from 'path';
 import {
   AndroidProjectModel,
   AndroidWrapper,
+  GoogleServicesFile,
   PUSH_MODULE_NAMES,
   androidSdkVersion,
+  googleServicesFolders,
+  googleServicesFor,
   loadAndroidProject,
   resolveInitAtLaunch,
 } from '../../../platform/android/project';
@@ -32,6 +36,10 @@ export async function androidWiring(input: {
   appModuleName?: string;
   /** Already parsed by the selection phase, which needed it to list the variants. */
   model?: AndroidProjectModel;
+  /** The installed variant's package, `applicationIdSuffix` and flavor included. */
+  packageName?: string;
+  /** The installed variant's name, when the selection settled on one. */
+  variantName?: string;
 }): Promise<AndroidWiringResult> {
   const rung: Rung = {
     id: 'project_wiring',
@@ -59,7 +67,9 @@ export async function androidWiring(input: {
   rung.checks.push(sdkCheck(model));
   rung.checks.push(pushModuleCheck(model));
   rung.checks.push(initCheck(model));
-  rung.checks.push(googleServicesCheck(model));
+  rung.checks.push(
+    googleServicesCheck(model, input.packageName, input.variantName)
+  );
   rung.checks.push(notificationPermissionCheck(model));
 
   const forwarding = messagingServiceCheck(model);
@@ -217,18 +227,35 @@ function wrapperInitCheck(
       );
 }
 
-export function googleServicesCheck(model: AndroidProjectModel): Check {
+export function googleServicesCheck(
+  model: AndroidProjectModel,
+  /** The installed variant's package; the build files' applicationId otherwise. */
+  packageName?: string,
+  /** The installed variant's name (`debug`, `fidDebug`), which says which file the build reads. */
+  variantName?: string
+): Check {
   const services = model.googleServices;
   if (!services) {
     return fail(
       'google_services',
       'google-services.json is present and matches this app',
       'wiring.google_services_missing',
-      [`looked in ${model.appModuleName}`]
+      [
+        `looked in ${model.appModuleName}`,
+        ...(googleServicesFolders(variantName)
+          ? [
+              `the ${variantName} build searches ${googleServicesFolders(
+                variantName
+              )!
+                .map((folder) => folder || 'the module root')
+                .join(', ')}`,
+            ]
+          : []),
+      ]
     );
   }
 
-  const applicationId = model.applicationId;
+  const applicationId = packageName ?? model.applicationId;
   if (!applicationId) {
     return warn(
       'google_services',
@@ -241,26 +268,78 @@ export function googleServicesCheck(model: AndroidProjectModel): Check {
     );
   }
 
-  return services.packageNames.includes(applicationId)
-    ? pass(
-        'google_services',
-        'google-services.json is present and matches this app',
-        [
-          `${applicationId} is listed among ${services.packageNames.length} packages`,
-        ]
-      )
-    : fail(
-        'google_services',
-        'google-services.json is present and matches this app',
-        'wiring.google_services_package_mismatch',
-        [
-          `applicationId: ${applicationId}`,
-          `packages in file: ${services.packageNames.join(', ') || 'none'}`,
-        ],
-        `the app is ${applicationId}; google-services.json lists ${
-          services.packageNames.join(', ') || 'none'
-        }`
-      );
+  const label = 'google-services.json is present and matches this app';
+  const files = model.googleServicesFiles ?? [services];
+  const where = (file: GoogleServicesFile) =>
+    path.relative(model.appModulePath, file.path);
+  const lists = (file: GoogleServicesFile) =>
+    file.packageNames.includes(applicationId);
+  const listed = (file: GoogleServicesFile) =>
+    `packages in ${where(file)}: ${file.packageNames.join(', ') || 'none'}`;
+
+  // The build reads one file, and which one is Gradle's to say: a `src/debug/` file beats the
+  // module-level one for the debug build, whatever the module-level one lists.
+  const used = googleServicesFor(files, model.appModulePath, variantName);
+  if (used.identified && used.file) {
+    return lists(used.file)
+      ? pass('google_services', label, [
+          `${applicationId} is listed among ${used.file.packageNames.length} packages`,
+          `in ${where(used.file)}, the file the ${variantName} build reads`,
+        ])
+      : mismatch(applicationId, label, [used.file], listed);
+  }
+  // A known variant with no file where Gradle looks: the build has none to read, whatever
+  // other source sets hold.
+  if (used.identified && used.searched) {
+    return fail('google_services', label, 'wiring.google_services_missing', [
+      `the ${variantName} build searches ${used.searched
+        .map((folder) => folder || 'the module root')
+        .join(', ')} under ${model.appModuleName}, and finds none`,
+      ...(files.length > 0
+        ? [`files elsewhere in the module: ${files.map(where).join(', ')}`]
+        : []),
+    ]);
+  }
+
+  // The variant is not known, so any of the files could be the one: all of them listing the
+  // package is a pass and none is a failure, but files that disagree cannot be settled here.
+  const agreeing = files.filter(lists);
+  if (agreeing.length === files.length) {
+    return pass('google_services', label, [
+      `${applicationId} is listed in ${files.map(where).join(', ')}`,
+    ]);
+  }
+  if (agreeing.length === 0) {
+    return mismatch(applicationId, label, files, listed);
+  }
+  return warn('google_services', label, 'wiring.google_services_unverified', [
+    `${applicationId} is listed in ${agreeing
+      .map(where)
+      .join(', ')}, and not in ${files
+      .filter((file) => !lists(file))
+      .map(where)
+      .join(', ')}`,
+    "which file the build reads depends on its variant, and the installed variant could not be told from the build's output",
+    ...files.map(listed),
+  ]);
+}
+
+function mismatch(
+  applicationId: string,
+  label: string,
+  files: GoogleServicesFile[],
+  listed: (file: GoogleServicesFile) => string
+): Check {
+  return fail(
+    'google_services',
+    label,
+    'wiring.google_services_package_mismatch',
+    [`applicationId: ${applicationId}`, ...files.map(listed)],
+    `the app is ${applicationId}; google-services.json lists ${
+      [...new Set(files.flatMap((file) => file.packageNames))].join(', ') ||
+      'none'
+    }`
+  );
 }
 
 /**
@@ -308,6 +387,18 @@ export function notificationPermissionCheck(model: AndroidProjectModel): Check {
       ),
       cause: 'wiring.wrapper_not_installed',
     };
+  }
+  // Installed, with Gradle files this tool cannot read: the same warning the module check
+  // gives, so the run goes on.
+  if (targetSdk >= 33 && wrapper?.directory && !wrapper.sdkModulesRead) {
+    return warn(
+      'post_notifications',
+      'POST_NOTIFICATIONS is declared',
+      'wiring.wrapper_build_unread',
+      [
+        `${wrapper.name}'s Gradle files declare the SDK in a way this tool doesn't read, so whether its modules declare it is unknown`,
+      ]
+    );
   }
   if (targetSdk >= 33) {
     return fail(

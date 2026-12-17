@@ -3,6 +3,7 @@ import { createWriteStream, WriteStream } from 'fs';
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { adb, adbPath } from './adb';
+import { redactTokens } from '../../core/redact';
 import { LogCapture, LogLine, trackCapture } from '../logs';
 
 /**
@@ -89,7 +90,11 @@ export async function startAndroidCapture(
       // judges on is tagged `[CIO]`, verified against a real capture.
       const own = sdkLine(line);
       if (!own) continue;
-      sink?.write(`${line.at} ${line.process}: ${line.message}\n`);
+      // The file is what a developer attaches to a report, so a token is cut to its first
+      // twelve characters there. The line kept in memory for matching stays whole.
+      sink?.write(
+        `${line.at} ${line.process}: ${redactTokens(line.message)}\n`
+      );
       lines.push(own);
       if (lines.length > 40_000) {
         lines.splice(0, 10_000);

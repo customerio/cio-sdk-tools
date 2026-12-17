@@ -170,6 +170,22 @@ test('initialization only in an Activity is a real failure on Android', () => {
   assert.match(resolution.evidence.join(' '), /Activity/);
 });
 
+test('a leftover Activity init beside one the tool cannot place stays unknown, not a failure', () => {
+  const app = { path: 'App.kt', absolutePath: '/App.kt', text: 'class App : Application() { override fun onCreate() { Bootstrap.start(this) } }' };
+  const activity = { file: 'MainActivity.kt', line: 20, scope: 'class MainActivity : AppCompatActivity()' };
+  const helper = { file: 'di/Modules.kt', line: 5, scope: 'object Modules' };
+  const sources = [app, { path: 'MainActivity.kt', absolutePath: '/M.kt', text: 'class MainActivity : AppCompatActivity() { CustomerIOBuilder() }' }];
+  // An Application whose path the scanner cannot follow, and a leftover in an Activity.
+  const withApplication = resolveInitAtLaunch({ applicationClass: '.App', initSites: [helper, activity], sources });
+  assert.strictEqual(withApplication.verdict, 'unknown');
+  // The same with no Application class at all.
+  const withoutApplication = resolveInitAtLaunch({ initSites: [helper, activity], sources });
+  assert.strictEqual(withoutApplication.verdict, 'unknown');
+  // Every call in an Activity is still the failure.
+  assert.strictEqual(resolveInitAtLaunch({ applicationClass: '.App', initSites: [activity], sources }).verdict, false);
+  assert.strictEqual(resolveInitAtLaunch({ initSites: [activity], sources }).verdict, false);
+});
+
 test('a target that cannot resolve DNS fails before anything is sent', () => {
   // The emulator answers pings in this state and receives nothing, so every cell would
   // otherwise report the integration as broken.

@@ -112,7 +112,18 @@ export function workspaceReady(
   // Without the CLI there is no workspace half at all. That is a skip, never a pass: the
   // run degrades to what can be seen locally and says so.
   if (!facts.cio.authenticated) {
-    rung.skipped = facts.cio.reason ?? 'the cio CLI is unavailable';
+    const reason = facts.cio.reason ?? 'the cio CLI is unavailable';
+    rung.skipped = reason;
+    // Named, so the report has a cause to act on: a run that skips the whole workspace half
+    // is inconclusive for a reason the reader can fix.
+    rung.checks.push({
+      ...skipped(
+        'cio_available',
+        'The cio CLI is installed and logged in',
+        reason
+      ),
+      cause: 'workspace.cio_unavailable',
+    });
     return rung;
   }
 

@@ -464,7 +464,7 @@ test('a prompt gets the terminal to itself', () => {
   assert.match(out.text(), /killed/);
 });
 
-const { redactTokens } = require('../../dist/verify/core/report/render');
+const { redactTokens } = require('../../dist/verify/core/redact');
 
 test('a traced command shows a device token only by its first 12 characters', () => {
   const apns = 'ab'.repeat(80);

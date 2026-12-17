@@ -21,7 +21,7 @@ npx cio-sdk-tools@1.9.0 verify push <path> --depth on-device \
 |---|---|
 | Version | 1.9.0, published by semantic-release when `verify-command` merges to `main`. Nothing else gates it. |
 | Where it lives | `cio-sdk-tools verify`, next to `doctor`. `doctor` is deprecated later. |
-| Before it ships | See [Open before release](#open-before-release). |
+| After it ships | See [After release](#after-release). |
 
 ## The command
 
@@ -56,12 +56,12 @@ Arrival is read from the OS wherever it can be: the simulator's notification sto
 | `--check-opens` | A person taps the killed and background pushes. See [Unattended runs](#unattended-runs). |
 | `--deep-link <url>` | The URL the pushes carry, so a tap is checked to land there. Needs `--check-opens`. |
 | `-n, --dry-run` | Everything except sending. |
-| `--no-retry` | No second push when the first doesn't arrive. |
+| `--no-retry` | No second push when the first doesn't arrive. Only iOS re-sends; Android sends one push per state. |
 | `--cio-profile <name>` | The `cio` login to use (env `CIO_PROFILE`). |
 | `--platform <ios\|android>` | When the folder holds both projects. |
 | `--ios-target`, `--ios-configuration`, `--android-module`, `--android-app-id` | When the project builds several apps. |
 | `--watch-registration` | Watch the install, token and login happen, instead of reading what they left behind. |
-| `--user <id>`, `--token <token>` | The identified user and the push token, when the tool can't read them off the device. |
+| `--user <id>`, `--token <token>` | The identified user and the push token, when the tool can't read them off the device. A token the device holds wins over `--token`, and the report says so when they differ. |
 | `--evidence-dir <dir>` | Keep the device logs and screenshots there. |
 | `--json` | The report on stdout. Implies `--non-interactive`. |
 | `--report <file>` | The report written to a file as well. |
@@ -84,7 +84,7 @@ A new login, and the device it registers, take a while to reach Customer.io, and
 
 ### Consent
 
-Ask the person before any run that sends, then name all three of `--depth`, `--workspace` and `--device`. Naming them is the go-ahead, and the report records it as `consent.by: "named"`. There is no `--yes`: a flag that only says yes agrees to whatever the run happened to pick.
+Ask the person before any run that sends, then name all three of `--depth`, `--workspace` and `--device`. Naming them is the go-ahead, and the report records it as `consent.by: "named"`. A sending flag such as `--no-retry` or `--check-opens` implies `--depth on-device` but does not count as naming it: type `--depth`. There is no `--yes`: a flag that only says yes agrees to whatever the run happened to pick.
 
 A run that sends but can't ask, and is missing any of the three, stops before it touches anything:
 
@@ -104,11 +104,13 @@ A run is unattended under `--json`, `--non-interactive`, or without a terminal, 
 |---|---|---|
 | 0 | Everything asked for passed. | Say what the depth proves (see [Depths](#depths)), and nothing more. |
 | 20 | The integration is broken. | Each blocker in `causes[]` has the fix. |
-| 21 | Nothing failed, but something couldn't be proven. | Run `rerunUnproven`, which retries only those app states. |
+| 21 | Nothing failed, but something couldn't be proven. | With `rerunUnproven` in the report, run it: it retries only those app states. Without it, a step before the pushes couldn't run: read `causes[]` (for example `workspace.cio_unavailable`), fix what it names, and run the same command again. When `causes[]` is empty (no device found, a workspace that could not be resolved), read the text of the skipped section instead. |
 | 2 | Bad input: a missing or unknown option, no project found. | stderr names the option. |
 | 1, 3, 4, 5 | The tool couldn't run: an error, the `cio` login, a permission, the API. | Not a verdict on the integration. Read the stderr envelope. |
 
 Show `summary` and `remedy` as the tool wrote them. The tool owns that text and keeps it consistent across platforms.
+
+**Exit 21 with no `rerunUnproven`** is a partial report. Nothing is wrong with the integration as far as the run could see, and the steps that did run keep their verdicts. With the `cio` CLI missing or logged out, for instance, the project and device checks stand, the credential, keys, profile and every push are not checked, and `causes[]` holds `workspace.cio_unavailable` with the fix. Say what was proven and what was not, and don't call the integration working.
 
 ### Simulators
 
@@ -116,7 +118,7 @@ A simulator can lose its link to Apple's push servers and keep reporting itself 
 
 ### `--verbose`
 
-For debugging the tool, not for the fix. It adds the evidence behind each finding (log lines, paths, delivery ids, timings, the commands the tool ran), and keeps the device logs. Device tokens are cut to their first 12 characters there too.
+For debugging the tool, not for the fix. It adds the evidence behind each finding (log lines, paths, delivery ids, timings, the commands the tool ran), and keeps the device logs. Device tokens, and a Firebase Installation ID registered as one, are cut to their first 12 characters there too.
 
 ## Output
 
@@ -192,6 +194,8 @@ A tool failure is one JSON line on stderr, in the `cio` CLI's own shape, so one 
 | `AUTHZ_ERROR` | 4 |
 | `API_ERROR` | 5 |
 
+`--report <file>` follows the same rule. A folder that is missing or not writable is a `VALIDATION_ERROR` (exit 2) before anything runs, so no push is sent for a report that cannot be kept. A write that fails after the run (a full disk, a read-only file) prints the report on stdout as usual, then a `GENERAL_ERROR` line on stderr; the exit code is the report's when that is not 0, so a failed or unproven verdict is never hidden behind it.
+
 ### Versioning
 
 - `schema` changes when a field is removed, renamed, or changes meaning. New fields, new sections and new cause codes don't change it.
@@ -260,7 +264,7 @@ The tool reads the SDKs' log lines and stored state. Each SDK holds the parts be
 | `push.deep_link` | both | `url`; Android also `behavior` |
 | `push.deep_link_outcome` | both | `outcome`: `app_callback`, `app_navigation`, `system`, `external_app`, `default_app`, `not_handled` |
 
-The SDK writes `sdk.state` when it starts and whenever the user or token changes. The tool reads it only when the stored state below can't answer: it starts the app again and waits up to 20s for the line.
+The SDK writes `sdk.state` when it starts and whenever the user or token changes. It is a debug line, written only at the debug log level, and on iOS its `user` and `token` values are private in os_log: a person's identifier and push token never reach the device log of a build at the default level. The tool reads a value printed as `<private>` as unknown, not as a user or a token. The tool reads it only when the stored state below can't answer: it starts the app again and waits up to 20s for the line.
 
 **Log level from launch (contract).** The SDK uses the level the app last set from the moment its process starts, so a push or tap that starts a React Native or Flutter app is logged before JavaScript or Dart initializes the SDK.
 
@@ -300,9 +304,22 @@ The CDP layer's stores are a library's internals, and Customer.io plans to encry
 |---|---|---|---|---|
 | iPhone 15, iOS 18.0.1 | ✅ | ✅ | ✅ | Not yet |
 | iPhone 16 simulator, iOS 18.0 | ✅ | ✅ | ✅ | Not yet |
+| iPhone 16 and 16 Pro simulators, iOS 18.5 | ✅ | ✅ | Not yet | ✅ |
 | Galaxy S24, Android 16 | ✅ | ✅ | ✅ | Not yet |
+| Galaxy S24, Android 17 | ✅ | ✅ | Not yet | ✅ |
 
 The native sample apps, in a workspace with several apps; on the iPhone and the S24 from fresh installs. An Android emulator (API 35) passed registration on the release build.
+
+End-to-end against production, every push received and recorded as delivered (exit 0), with no taps:
+
+| App | Android (S24) | iOS simulator |
+|---|---|---|
+| Native samples (`java_layout`, APN-UIKit) | ✅ | ✅ |
+| React Native sample | ✅ | ✅ |
+| Flutter sample | ✅ | ✅ (FCM) |
+| Expo test app | ✅ | Not yet: the test app's simulator build does not link |
+
+With the Android SDK at error log level (`java_layout`), the run ends unproven (exit 21), never failed: the background and foreground pushes are proven from the notification list and the SDK's delivery worker, and the killed one is left unproven because the SDK wrote no line.
 
 ## Known limits
 
@@ -313,12 +330,10 @@ The native sample apps, in a workspace with several apps; on the iPhone and the 
 - **Customer.io's copy of the permission (`push_enabled`)** lags the device by 30–60s and isn't judged.
 - **An iPhone app that never asked for permission** can still run its extension for a push, so the push passes; the tool adds that notifications aren't allowed, so nothing would have shown.
 
-## Open before release
+## After release
 
-- Deploy the backend route for test deliveries, then run end-to-end against a local backend, then production.
-- Run a React Native, an Expo and a Flutter sample.
-- Run Android with the SDK at error log level.
 - Name the SDK versions with the key tails, the `sdk.state` line, the permission line and the deep-link outcome once they ship (customerio-ios and customerio-android, one PR each). The tool works without them.
+- Run the Expo test app end-to-end on an iOS simulator once its build links again.
 
 ## Appendix: every cause
 
@@ -334,8 +349,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Keep the call at launch and remove the other one. A view body is re-evaluated on every redraw, so the SDK is initialized again each time. https://www.customer.io/docs/sdk/
 - **`wiring.init_not_at_launch`** · blocker — CustomerIO.initialize runs where nothing guarantees it runs before a push arrives: a SwiftUI view body on iOS, which is re-evaluated on every redraw, or an Activity on Android, which a push never starts.
   Move initialization to app launch: the app delegate launch method or the App type initializer on iOS, Application.onCreate on Android. https://www.customer.io/docs/sdk/
-- **`wiring.google_services_unverified`** · warning — google-services.json was found, but the app's applicationId could not be resolved to compare it against.
-  Check that a client in google-services.json lists the app's package name, including any flavor suffix. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
+- **`wiring.google_services_unverified`** · warning — google-services.json was found, but the tool could not tell whether the one this build reads lists the app's package: its applicationId could not be resolved, or the build's variant is unknown and the files disagree.
+  Check that the google-services.json Gradle uses for the installed variant lists the app's package name, including any flavor suffix: the first file Gradle finds wins, from src/<flavor>/<buildType>/ down to src/<flavor>/, src/<buildType>/, src/<flavor><BuildType>/ and then the module's own. src/main/ is never read. A file for the wrong package gives the app no Firebase token, and nothing here proves it either way. https://www.customer.io/docs/sdk/android/push/
 - **`wiring.init_launch_unproven`** · warning — CustomerIO.initialize was found, but no path from a launch method to it could be resolved.
   Nothing to fix if initialization runs at launch through a helper the tool could not follow. Worth a glance: initialization that runs later than launch loses pushes that arrive before it.
 - **`wiring.nse_missing`** · blocker — The project has no Notification Service Extension target.
@@ -393,6 +408,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Pushes still arrive and show, but their delivered metrics go to another workspace, or nowhere. Initialize the extension's SDK with the app's key, where this finding points. https://www.customer.io/docs/sdk/ios/push/#rich-push
 - **`workspace.build_environment_unknown`** · warning — The credential's environment is known, but the build declares no aps-environment to compare it against.
   Add the Push Notifications capability so the build's entitlements carry aps-environment. Until the build says sandbox or production, a mismatch with the credential cannot be seen, and it is silent on both ends. https://www.customer.io/docs/sdk/ios/push/
+- **`workspace.cio_unavailable`** · warning — The cio CLI is not installed or not logged in, so the workspace half of the run could not be checked.
+  Install it with `npm install -g @customerio/cli` and run `cio auth login`, then run the same command again. The checks that read the project and the device still stand; the credential, the keys, the profile and any push need the login.
 - **`workspace.lookup_failed`** · warning — The workspace's push credential or keys could not be read.
   Check that the authenticated account can read this workspace, including its keys. Nothing about the credential or the keys is proven either way.
 
@@ -428,6 +445,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Launch the app once and let the SDK re-register. A reinstall leaves the container alone, and a dead token reads exactly like a live one.
 - **`device.token_unregistered`** · blocker — The SDK has no push token stored on this target.
   Open the app, and run again: the SDK stores a token the first time the app starts with push set up. If the app has been opened, check it registers for push at launch, and background and foreground it once. Without a token there is no address to send to.
+- **`device.token_from_profile`** · warning — The token came from Customer.io's record of the profile's one device for this app, not from this device.
+  The SDK's token store on the device couldn't be read, so this may be another phone's token, and it can't show this device is linked. Pass this device's token with --token, or run a debug build whose store the tool can read.
 - **`device.sdk_state_unreadable`** · warning — The tool couldn't read what the SDK stored on this target, so it can't say whether the SDK holds a token or an identified user.
   Update cio-sdk-tools: this SDK version may keep its state where this version of the tool doesn't look. To go on meanwhile, pass --token and --user. An SDK that writes its state line in the log at debug level is read from there when its files can't be.
 - **`device.identity_anonymous`** · blocker — No user is identified on this device, and Customer.io sends push only to identified profiles.

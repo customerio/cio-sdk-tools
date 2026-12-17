@@ -15,7 +15,7 @@ import {
 import { fail, pass, warn } from '../../../core/report/ladder';
 import { SdkStateLine } from '../../../platform/sdk_events';
 import { SdkVersion, versionChecked } from '../../../platform/sdk_version';
-import { GivenState, unreadState } from './device_ready';
+import { GivenState, settleToken, unreadState } from './device_ready';
 import { Check, Rung } from '../../../core/report/types';
 import { RUNG_TITLES } from '../types';
 
@@ -97,13 +97,18 @@ export async function gatherAndroidDevice(options: {
     }
   }
   const sdk = facts.sdk;
-  if (options.given?.token) {
-    sdk.deviceToken = options.given.token;
+  const settled = settleToken(
+    sdk.deviceToken ?? facts.stateLine?.token,
+    options.given?.token
+  );
+  if (settled.fromGiven) {
+    sdk.deviceToken = settled.token;
     sdk.sources.push('--token');
   } else if (!sdk.deviceToken && facts.stateLine?.token) {
     sdk.deviceToken = facts.stateLine.token;
     sdk.sources.push("the SDK's state line");
   }
+  if (settled.note) sdk.sources.push(settled.note);
   if (options.given?.userId) {
     sdk.userId = options.given.userId;
     sdk.sources.push('--user');
@@ -363,6 +368,18 @@ function tokenCheck(facts: AndroidDeviceFacts): Check {
             `no device_token in ${
               facts.sdk?.sources.join(', ') || 'the SDK store'
             }`,
+      ]
+    );
+  }
+  // Customer.io's record of the profile stood in for the device: it may be another phone's.
+  if (facts.sdk?.tokenFromProfile) {
+    return warn(
+      'token_registered',
+      'SDK holds an FCM token',
+      'device.token_from_profile',
+      [
+        `${token.slice(0, 12)}… (${token.length} chars)`,
+        ...(facts.sdk?.sources ?? []),
       ]
     );
   }

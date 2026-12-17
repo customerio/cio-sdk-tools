@@ -133,10 +133,34 @@ export async function gatherDevice(options: {
 }
 
 /**
+ * The token to use: the one the device holds, else `--token`. A token the person typed can
+ * be another phone's (two phones on one profile), and a send to it would pass this phone's
+ * link check, so it only fills a gap. When both exist and differ, the note says which won.
+ */
+export function settleToken(
+  held: string | undefined,
+  given: string | undefined
+): { token?: string; fromGiven: boolean; note?: string } {
+  if (held) {
+    const cut = (value: string) => `${value.slice(0, 12)}…`;
+    return given && given !== held
+      ? {
+          token: held,
+          fromGiven: false,
+          note: `--token ignored: it differs from the token this device holds (${cut(
+            given
+          )}, not ${cut(held)})`,
+        }
+      : { token: held, fromGiven: false };
+  }
+  return given ? { token: given, fromGiven: true } : { fromGiven: false };
+}
+
+/**
  * What the stores left unknown, filled in from what the person said, else from what the SDK
  * said in its log. Each value names where it came from in `sources`.
  */
-function fillIn(
+export function fillIn(
   sdk: DeviceSdkState | undefined,
   line: SdkStateLine | undefined,
   given: GivenState | undefined
@@ -145,13 +169,18 @@ function fillIn(
     sources: [],
     stores: { sdk: false, context: false, cdp: false },
   };
-  if (given?.token) {
-    filled.pushDeviceToken = given.token;
+  const settled = settleToken(
+    filled.pushDeviceToken ?? line?.token,
+    given?.token
+  );
+  if (settled.fromGiven) {
+    filled.pushDeviceToken = settled.token;
     filled.sources.push('--token');
   } else if (!filled.pushDeviceToken && line?.token) {
     filled.pushDeviceToken = line.token;
     filled.sources.push("the SDK's state line");
   }
+  if (settled.note) filled.sources.push(settled.note);
   if (given?.userId) {
     filled.userId = given.userId;
     filled.sources.push('--user');
@@ -393,6 +422,18 @@ function tokenCheck(facts: DeviceFacts) {
     return fail('token_registered', label, 'device.token_unregistered', [
       facts.stateLine?.noToken ? 'the SDK says it holds no token' : looked,
     ]);
+  }
+  // Customer.io's record of the profile stood in for the device: it may be another phone's.
+  if (facts.sdk?.tokenFromProfile) {
+    return warn(
+      'token_registered',
+      'SDK holds a push token',
+      'device.token_from_profile',
+      [
+        `${token.slice(0, 12)}… (${token.length} chars)`,
+        ...(facts.sdk?.sources ?? []),
+      ]
+    );
   }
   // Only the shape is printed. The token is the address of someone's phone.
   return pass('token_registered', 'SDK holds a push token', [

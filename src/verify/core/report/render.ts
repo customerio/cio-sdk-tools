@@ -2,6 +2,7 @@ import chalk from 'chalk';
 import ora, { Ora } from 'ora';
 import { formatMs, stopwatch } from '../clock';
 import { setTracer } from '../exec';
+import { redactTokens } from '../redact';
 import { BriefKeys } from './brief';
 import { Cell, Check, Report, Rung, Section, Verdict } from './types';
 
@@ -482,17 +483,6 @@ export function unprovenLine(
 
 function write(stream: { write(chunk: string): unknown }, text: string): void {
   stream.write(text);
-}
-
-/**
- * A device token cut to its first 12 characters, as everywhere else in the output: a traced
- * command carries the whole token, and verbose output is what gets pasted into a ticket.
- * The send's `"to"`, and any long run of hex (an APNs token) anywhere else.
- */
-export function redactTokens(text: string): string {
-  return text
-    .replace(/("to":")([^"]{12})[^"]{8,}"/g, '$1$2…"')
-    .replace(/\b([0-9a-fA-F]{12})[0-9a-fA-F]{28,}\b/g, '$1…');
 }
 
 /** Label-value rows, labels padded so the values line up. */

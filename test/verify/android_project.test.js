@@ -392,3 +392,84 @@ test("a self-closing service is not credited with the next service's messaging f
   assert.strictEqual(model.customMessagingService?.className, '.PushService');
   assert.strictEqual(model.customMessagingService?.forwardsToSdk, true);
 });
+
+test('an Application that only mentions the Activity does not make its init a launch init', async () => {
+  const { resolveInitAtLaunch } = require('../../dist/verify/platform/android/project');
+  const activity = [
+    'class MainActivity : AppCompatActivity() {',
+    '    override fun onCreate(state: Bundle?) {',
+    '        CustomerIO.initialize(this)',
+    '    }',
+    '}',
+  ].join('\n');
+  const manifest = '<manifest><application android:name=".App"><activity android:name=".MainActivity"/></application></manifest>';
+  const app = [
+    'class App : Application() {',
+    '    override fun onActivityCreated(activity: Activity) {',
+    '        if (activity is MainActivity) { /* a screen-specific tweak */ }',
+    '    }',
+    '}',
+  ].join('\n');
+  // The Application names MainActivity, and the only init is in MainActivity.onCreate.
+  const apart = await loadAndroidProject(
+    path.join(
+      project({
+        'settings.gradle': "include ':app'",
+        'app/build.gradle': "apply plugin: 'com.android.application'",
+        'app/src/main/AndroidManifest.xml': manifest,
+        'app/src/main/java/com/example/App.kt': app,
+        'app/src/main/java/com/example/MainActivity.kt': activity,
+      }),
+      'app'
+    )
+  );
+  assert.strictEqual(resolveInitAtLaunch(apart).verdict, false, 'reached only through a mention');
+  // The same two classes in one file: the init is still the Activity's.
+  const together = await loadAndroidProject(
+    path.join(
+      project({
+        'settings.gradle': "include ':app'",
+        'app/build.gradle': "apply plugin: 'com.android.application'",
+        'app/src/main/AndroidManifest.xml': manifest,
+        'app/src/main/java/com/example/App.kt': `${app}\n${activity}`,
+      }),
+      'app'
+    )
+  );
+  assert.strictEqual(resolveInitAtLaunch(together).verdict, false, 'one file holding both classes');
+  // A helper the Application calls still counts, and an init in the Application itself too.
+  const helped = await loadAndroidProject(
+    path.join(
+      project({
+        'settings.gradle': "include ':app'",
+        'app/build.gradle': "apply plugin: 'com.android.application'",
+        'app/src/main/AndroidManifest.xml': manifest,
+        'app/src/main/java/com/example/App.kt': 'class App : Application() { fun onCreate() { Push.setup() } }',
+        'app/src/main/java/com/example/Push.kt': 'class Push { fun setup() { CustomerIO.initialize(app) } }',
+        'app/src/main/java/com/example/MainActivity.kt': 'class MainActivity : AppCompatActivity()',
+      }),
+      'app'
+    )
+  );
+  assert.strictEqual(resolveInitAtLaunch(helped).verdict, true);
+});
+
+test('a Compose ComponentActivity or a FragmentActivity init is not at launch either', async () => {
+  const { resolveInitAtLaunch } = require('../../dist/verify/platform/android/project');
+  for (const base of ['ComponentActivity()', 'FragmentActivity()', 'androidx.activity.ComponentActivity()']) {
+    const root = project({
+      'settings.gradle': "include ':app'",
+      'app/build.gradle': "apply plugin: 'com.android.application'",
+      'app/src/main/AndroidManifest.xml': '<manifest><application><activity android:name=".MainActivity"/></application></manifest>',
+      'app/src/main/java/com/example/MainActivity.kt': [
+        `class MainActivity : ${base} {`,
+        '    override fun onCreate(state: Bundle?) {',
+        '        CustomerIO.initialize(this)',
+        '    }',
+        '}',
+      ].join('\n'),
+    });
+    const model = await loadAndroidProject(path.join(root, 'app'));
+    assert.strictEqual(resolveInitAtLaunch(model).verdict, false, base);
+  }
+});
