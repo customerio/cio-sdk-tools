@@ -35,7 +35,7 @@ import { VerifyPushOptions, evidenceDirectoryFor } from './options';
 import { ClimbResult, skipRest, skipSending } from './climb';
 import { addSent, askToSend, skipUnreadable, tapPlanFor } from './sending';
 import { watchProgress } from '../../platform/observe';
-import { versionChecked } from '../../platform/sdk_version';
+import { sdkKeyTrusted } from '../../platform/sdk_version';
 import { profileToken, readIosStateLine } from './state_line';
 
 /**
@@ -127,7 +127,11 @@ export async function climb(
       resolution: selection.resolution,
       sdkKey: device.sdk?.cdpApiKey,
       sdkKeyPrefix: device.stateLine?.keyPrefix,
-      sdkKeyChecked: versionChecked('ios', device.sdkVersion?.version),
+      sdkKeyChecked: sdkKeyTrusted(
+        'ios',
+        device.sdkVersion?.version,
+        device.sdk?.cdpApiKeyInferred
+      ),
       extensionKey: wiring.extensionKey,
     });
     const ready = workspaceReady(workspace, wiring.apsEnvironment);

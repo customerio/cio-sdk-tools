@@ -500,13 +500,13 @@ test("a store the tool hasn't checked for this SDK version proves nothing missin
     sdk: { sources: [], stores: { sdk: true, context: false, cdp: true } },
   };
 
-  for (const sdkVersion of [undefined, { version: '5.0.0', source: 'Podfile.lock' }]) {
+  for (const sdkVersion of [undefined, { version: '6.0.0', source: 'Podfile.lock' }]) {
     const unread = deviceReady({ ...base, sdkVersion }, 'io.example.app');
     assert.strictEqual(Ladder.verdictOf(unread), 'skip');
     assert.deepStrictEqual(causes(unread), ['device.sdk_state_unreadable', 'device.sdk_state_unreadable']);
   }
-  const unread = deviceReady({ ...base, sdkVersion: { version: '5.0.0', source: 'Podfile.lock' } }, 'io.example.app');
-  assert.match(unread.checks.find((each) => each.id === 'token_registered').detail, /5\.0\.0\) is not a version this tool has checked/);
+  const unread = deviceReady({ ...base, sdkVersion: { version: '6.0.0', source: 'Podfile.lock' } }, 'io.example.app');
+  assert.match(unread.checks.find((each) => each.id === 'token_registered').detail, /6\.0\.0\) is not a version this tool has checked/);
 
   // The SDK's state line says outright that it has no token and no user.
   const said = deviceReady(
@@ -574,4 +574,35 @@ test("--token never replaces the token the device holds, and says so when they d
   assert.strictEqual(fromLine.pushDeviceToken, mine);
   // Nothing on the device: --token fills it in.
   assert.strictEqual(fillIn({ sources: [], stores: {} }, undefined, { token: other }).pushDeviceToken, other);
+});
+
+test('a current SDK major is one whose stores this tool has checked', () => {
+  const { versionChecked, sdkKeyTrusted } = require('../../dist/verify/platform/sdk_version');
+  const { deviceReady } = require('../../dist/verify/areas/push/registration/device_ready');
+  assert.strictEqual(versionChecked('ios', '5.6.2'), true);
+  assert.strictEqual(versionChecked('android', '5.3.0'), true);
+  assert.strictEqual(versionChecked('ios', '6.0.0'), false, 'the next major is still unchecked');
+  assert.strictEqual(versionChecked('android', '6.0.0'), false);
+
+  // An identified user and a store with no token: the same finding on 4.x and 5.x.
+  const facts = (version) => ({
+    target: { kind: 'simulator', name: 'iPhone 16', udid: 'U1', state: 'booted' },
+    usable: [],
+    ambiguous: [],
+    installed: true,
+    preferences: '/tmp/prefs',
+    sdk: { userId: 'u-1', sources: ['prefs.plist'], stores: { sdk: true, context: true, cdp: true } },
+    sdkVersion: { version, source: 'Podfile.lock' },
+  });
+  const found = (version) => deviceReady(facts(version), 'io.example.app').checks.map((check) => check.cause).filter(Boolean);
+  assert.ok(found('4.13.0').includes('device.token_unregistered'));
+  assert.ok(found('5.4.7').includes('device.token_unregistered'), found('5.4.7').join());
+
+  // A key guessed from the newest Segment store's name may be another Segment SDK's: on 5.x it
+  // settles nothing, so it cannot fail the app as a foreign key.
+  assert.strictEqual(sdkKeyTrusted('ios', '5.4.7', true), false);
+  assert.strictEqual(sdkKeyTrusted('ios', '5.4.7', false), true);
+  assert.strictEqual(sdkKeyTrusted('ios', '4.13.0', true), true, 'earlier majors are unchanged');
+  assert.strictEqual(sdkKeyTrusted('android', '5.3.0', false), true);
+  assert.strictEqual(sdkKeyTrusted('ios', undefined, false), false);
 });

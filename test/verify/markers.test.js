@@ -49,7 +49,8 @@ test('a missing line counts only for an SDK version whose sentences were checked
   assert.ok(linesChecked('ios', '4.9.0'));
   assert.ok(linesChecked('android', '4.23.2'));
   assert.ok(!linesChecked('ios', '3.5.0'), 'older than the tap sentences');
-  assert.ok(!linesChecked('ios', '5.0.0'), 'a major the tool has not seen');
+  assert.ok(linesChecked('ios', '5.0.0'));
+  assert.ok(!linesChecked('ios', '6.0.0'), 'a major the tool has not seen');
   assert.ok(!linesChecked('android', undefined));
 
   const cells = [
@@ -57,10 +58,10 @@ test('a missing line counts only for an SDK version whose sentences were checked
     { state: 'background', verdict: 'pass', evidence: [] },
     { state: 'foreground', verdict: 'fail', cause: 'runtime.nse_did_not_run', evidence: [] },
   ];
-  const unchecked = explainUncheckedSdk(cells, { platform: 'ios', version: '5.0.0' });
+  const unchecked = explainUncheckedSdk(cells, { platform: 'ios', version: '6.0.0' });
   assert.strictEqual(unchecked[0].verdict, 'skip');
   assert.strictEqual(unchecked[0].cause, 'runtime.sdk_lines_unchecked');
-  assert.match(unchecked[0].evidence.join(' '), /5\.0\.0.*was: runtime\.opened_not_tracked/);
+  assert.match(unchecked[0].evidence.join(' '), /6\.0\.0.*was: runtime\.opened_not_tracked/);
   // What the OS showed is not about the SDK's wording, and stays as it was.
   assert.strictEqual(unchecked[2].cause, 'runtime.nse_did_not_run');
   assert.strictEqual(explainUncheckedSdk(cells, { platform: 'ios', version: '4.9.0' }), cells);

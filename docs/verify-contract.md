@@ -216,7 +216,7 @@ Each is found by one step (`stage`) and listed in [the appendix](#appendix-every
 - **iOS:** macOS with Xcode, and a booted simulator or a USB-connected, unlocked iPhone running a development build. An iPhone's logs need `idevicesyslog` (`brew install libimobiledevice`).
 - **Android:** `adb`, and a running emulator or connected device with a debuggable build (the tool reads the SDK's stored token with `run-as`).
 - **The SDK at debug log level** for the checks that read its lines. At the default (error), arrival is still proven, but not that the app handled the push.
-- **SDK versions:** iOS 3.10 or later and Android 4.6 or later write every line the tool judges. Missing lines and missing stored values count against the app only for the SDK majors the tool has been checked against (iOS 3 and 4, Android 4); for any other version, or one the project doesn't say, they leave the step unproven (`device.sdk_state_unreadable`, `runtime.sdk_lines_unchecked`).
+- **SDK versions:** iOS 3.10 or later and Android 4.6 or later write every line the tool judges. Missing lines and missing stored values count against the app only for the SDK majors the tool has been checked against (iOS 3, 4 and 5, Android 4 and 5); for any other version, or one the project doesn't say, they leave the step unproven (`device.sdk_state_unreadable`, `runtime.sdk_lines_unchecked`).
 
 ## App types
 

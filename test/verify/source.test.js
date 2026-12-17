@@ -314,3 +314,21 @@ test('which stores were there is said apart from what they held', async () => {
   assert.strictEqual(held.stores.sdk, true);
   assert.strictEqual(held.pushDeviceToken, undefined);
 });
+
+test('a key taken from the name of a CDP store is marked as inferred', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { readSdkState } = require('../../dist/verify/platform/ios/device');
+  const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  fs.writeFileSync(path.join(preferences, 'com.segment.storage.5f660a00000000000000.plist'), '');
+  const inferred = await readSdkState(preferences, 'io.customer.app');
+  assert.strictEqual(inferred.cdpApiKey, '5f660a00000000000000');
+  assert.strictEqual(inferred.cdpApiKeyInferred, true);
+
+  const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  fs.writeFileSync(path.join(support, 'delivery_context.json'), JSON.stringify({ cdpApiKey: '1a2b3c4d00000000' }));
+  const said = await readSdkState(preferences, 'io.customer.app', support);
+  assert.strictEqual(said.cdpApiKey, '1a2b3c4d00000000');
+  assert.strictEqual(said.cdpApiKeyInferred, undefined, "the SDK's own word is not a guess");
+});

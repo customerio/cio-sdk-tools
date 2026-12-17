@@ -435,6 +435,11 @@ export interface DeviceSdkState {
   /** From the SDK's server-issued settings: the one link from this build to a workspace. */
   siteId?: string;
   cdpApiKey?: string;
+  /**
+   * The key was guessed from the name of the newest CDP store, not said by the SDK: that
+   * store may belong to another Segment SDK in the app.
+   */
+  cdpApiKeyInferred?: boolean;
   /** Files the values came from, for the report's evidence. */
   sources: string[];
   /**
@@ -516,10 +521,13 @@ export async function readSdkState(
   state.sources.push(cdpStore);
   // The store is named after the key the SDK was initialized with. The settings below carry
   // it too, but only once Customer.io has answered for it, which a dead key never gets.
-  state.cdpApiKey ||= cdpStore.slice(
-    'com.segment.storage.'.length,
-    -'.plist'.length
-  );
+  if (!state.cdpApiKey) {
+    state.cdpApiKey = cdpStore.slice(
+      'com.segment.storage.'.length,
+      -'.plist'.length
+    );
+    state.cdpApiKeyInferred = true;
+  }
   state.userId ||= await plistString(cdpPath, 'segment\\.userId');
   state.anonymousId = await plistString(cdpPath, 'segment\\.anonymousId');
 
