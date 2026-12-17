@@ -39,17 +39,17 @@
     "xml2js": "^0.6.2"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tsconfig/node20": "^20.1.1",
     "@types/node": "^20.4.8",
     "@types/xml2js": "^0.4.11",
-    "@typescript-eslint/eslint-plugin": "^8.71.2",
-    "@typescript-eslint/parser": "^8.71.2",
-    "eslint": "^8.46.0",
+    "eslint": "^10.17.0",
     "eslint-config-prettier": "^9.0.0",
     "eslint-plugin-prettier": "^5.5.7",
     "lefthook": "^1.4.9",
     "prettier": "^3.0.1",
-    "typescript": "^5.1.6"
+    "typescript": "^5.1.6",
+    "typescript-eslint": "^8.76.0"
   },
   "prettier": {
     "quoteProps": "consistent",
@@ -63,18 +63,6 @@
       "@commitlint/config-conventional"
     ]
   },
-  "eslintConfig": {
-    "root": true,
-    "extends": [
-      "prettier"
-    ],
-    "rules": {
-      "prettier/prettier": "error"
-    }
-  },
-  "eslintIgnore": [
-    "node_modules/"
-  ],
   "overrides": {
     "uuid": "^11.1.1",
     "@typescript-eslint/typescript-estree": {
