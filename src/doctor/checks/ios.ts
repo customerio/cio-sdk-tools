@@ -293,7 +293,6 @@ function isNotificationServiceExtension(content: any) {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getDeploymentTargetVersion(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   pbxProject: any,
