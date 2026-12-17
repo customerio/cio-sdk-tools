@@ -9,6 +9,7 @@ import { KeyLiteral } from '../../../platform/ios/source';
 import { fail, pass, skipped, warn } from '../../../core/report/ladder';
 import { Check, Rung } from '../../../core/report/types';
 import { RUNG_TITLES } from '../types';
+import { compareVersions } from '../../../platform/sdk_version';
 
 export interface WorkspaceFacts {
   cio: CioContext;
@@ -101,7 +102,9 @@ async function gatherKeys(
 
 export function workspaceReady(
   facts: WorkspaceFacts,
-  apsEnvironment?: string
+  apsEnvironment?: string,
+  /** The iOS SDK's version, which says whether it reports its APNs environment. */
+  sdkVersion?: string
 ): Rung {
   const rung: Rung = {
     id: 'workspace_ready',
@@ -147,7 +150,7 @@ export function workspaceReady(
   rung.summary = `${
     resolution.workspace?.name ?? resolution.workspace?.id ?? 'unresolved'
   } · ${facts.provider === 'fcm' ? 'FCM' : 'APNs'}`;
-  const environment = environmentCheck(facts, apsEnvironment);
+  const environment = environmentCheck(facts, apsEnvironment, sdkVersion);
   if (environment) rung.checks.push(environment);
   rung.checks.push(...keyChecks(facts));
 
@@ -330,7 +333,8 @@ function credentialCheck(facts: WorkspaceFacts): Check {
  */
 function environmentCheck(
   facts: WorkspaceFacts,
-  apsEnvironment?: string
+  apsEnvironment?: string,
+  sdkVersion?: string
 ): Check | undefined {
   // FCM has no sandbox and production split, so there is no pair to compare. Inventing a
   // check here would mean inventing a distinction Firebase does not make.
@@ -368,6 +372,9 @@ function environmentCheck(
   }
 
   const expected = apsEnvironment === 'production' ? 'production' : 'sandbox';
+  if (config === 'auto') {
+    return autoCheck(expected, apsEnvironment, sdkVersion);
+  }
   const evidence = [
     `credential: ${config}`,
     `build aps-environment: ${apsEnvironment}`,
@@ -389,4 +396,51 @@ function environmentCheck(
         ],
         `a ${apsEnvironment} build needs a ${expected} credential`
       );
+}
+
+/** The iOS SDK reports its APNs environment as a device attribute from this version. */
+const REPORTS_ENVIRONMENT_SINCE = '5.3.0';
+
+/**
+ * An `auto` credential sends to sandbox only a device that reports the sandbox environment,
+ * and to production otherwise. A production build is sent to production either way. A
+ * development build needs the report, which the SDK makes from the signing profile.
+ */
+function autoCheck(
+  expected: 'sandbox' | 'production',
+  apsEnvironment: string | undefined,
+  sdkVersion: string | undefined
+): Check {
+  const label = "Credential environment matches the build's";
+  const evidence = [
+    'credential: auto',
+    `build aps-environment: ${apsEnvironment}`,
+  ];
+  if (expected === 'production') {
+    return pass('credential_environment', label, [
+      ...evidence,
+      'auto sends to production unless the device reports the sandbox environment',
+    ]);
+  }
+  if (
+    sdkVersion &&
+    compareVersions(sdkVersion, REPORTS_ENVIRONMENT_SINCE) >= 0
+  ) {
+    return pass('credential_environment', label, [
+      ...evidence,
+      `iOS SDK ${sdkVersion} reports the sandbox environment of a development build, which auto sends to sandbox`,
+    ]);
+  }
+  return warn(
+    'credential_environment',
+    label,
+    'workspace.credential_auto_unconfirmed',
+    [
+      ...evidence,
+      `auto sends a development build to sandbox only when the device reports the sandbox environment, which the iOS SDK does from ${REPORTS_ENVIRONMENT_SINCE}`,
+      sdkVersion
+        ? `this app is on ${sdkVersion}`
+        : "this app's SDK version is unknown",
+    ]
+  );
 }

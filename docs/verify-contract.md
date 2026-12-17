@@ -400,6 +400,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   A development build needs a sandbox credential and a release build needs a production one. This mismatch is the classic "the send returned 200 and nothing ever arrived". https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.credential_config_unknown`** · warning — The workspace credential does not say whether it is sandbox or production.
   Re-save the APNs credential so the workspace records its environment. Until it does, the sandbox-versus-production pairing cannot be checked, and that mismatch is silent on both ends. https://www.customer.io/docs/sdk/ios/push/
+- **`workspace.credential_auto_unconfirmed`** · warning — The workspace's APNs credential is set to auto, and this app may not report its environment.
+  Update the iOS SDK to 5.3.0 or later, which reports the app's APNs environment so an auto credential sends a development build to sandbox. Without that report auto sends to production, and a sandbox token is refused there. https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.fcm_ios_not_enabled`** · blocker — The app gets a Firebase token on iOS, and this workspace's FCM credential isn't set up to send to iOS.
   Customer.io refuses every send to this app with NoProviderConfigured until the workspace sends iOS pushes through Firebase: set that in the workspace's push settings, or build the app with MessagingPushAPN to send through APNs. https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.sdk_key_foreign`** · blocker — The app's SDK runs with a key that isn't one of this workspace's.

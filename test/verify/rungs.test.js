@@ -606,3 +606,37 @@ test('a current SDK major is one whose stores this tool has checked', () => {
   assert.strictEqual(sdkKeyTrusted('android', '5.3.0', false), true);
   assert.strictEqual(sdkKeyTrusted('ios', undefined, false), false);
 });
+
+test("an 'auto' APNs credential follows the environment the device reports", () => {
+  const rungFor = (apsEnvironment, sdkVersion) =>
+    workspaceReady(
+      {
+        cio: authed,
+        resolution: { how: 'explicit', candidates: [], workspace: { id: '122175' } },
+        credential: { config: 'auto', username: 'AuthKey.p8' },
+      },
+      apsEnvironment,
+      sdkVersion
+    );
+  // A production build goes to production under auto, as the credential would send it anyway.
+  const production = rungFor('production', '5.4.7');
+  assert.strictEqual(Ladder.verdictOf(production), 'pass');
+  assert.deepStrictEqual(causes(production), []);
+  // A development build is sent to sandbox only when the device reports the sandbox
+  // environment, which the iOS SDK does from 5.3.0.
+  for (const version of ['5.3.0', '5.4.7']) {
+    const reported = rungFor('development', version);
+    assert.strictEqual(Ladder.verdictOf(reported), 'pass', version);
+    assert.match(check(reported, 'credential_environment').evidence.join(' '), /auto/);
+  }
+  for (const version of ['5.2.9', '4.13.0', undefined]) {
+    const unconfirmed = rungFor('development', version);
+    assert.strictEqual(Ladder.verdictOf(unconfirmed), 'warn', String(version));
+    assert.deepStrictEqual(causes(unconfirmed), ['workspace.credential_auto_unconfirmed'], String(version));
+  }
+  // The fixed environments are judged as before.
+  assert.deepStrictEqual(
+    causes(workspaceReady({ cio: authed, resolution: { how: 'explicit', candidates: [], workspace: { id: '122175' } }, credential: { config: 'sandbox', username: 'a' } }, 'production', '5.4.7')),
+    ['workspace.env_mismatch']
+  );
+});

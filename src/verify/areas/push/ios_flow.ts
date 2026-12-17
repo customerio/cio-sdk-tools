@@ -134,7 +134,11 @@ export async function climb(
       ),
       extensionKey: wiring.extensionKey,
     });
-    const ready = workspaceReady(workspace, wiring.apsEnvironment);
+    const ready = workspaceReady(
+      workspace,
+      wiring.apsEnvironment,
+      device.sdkVersion?.version
+    );
     ladder.adopt(ready, workspaceTimer());
     workspaceRung.done(ready);
     if (ladder.halted) {

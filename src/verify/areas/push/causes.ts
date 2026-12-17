@@ -294,6 +294,15 @@ export const CAUSES: Record<string, PushCause> = {
       'Re-save the APNs credential so the workspace records its environment. Until it does, the sandbox-versus-production pairing cannot be checked, and that mismatch is silent on both ends.',
     docs: IOS_PUSH_DOCS,
   },
+  'workspace.credential_auto_unconfirmed': {
+    stage: 'workspace_ready',
+    severity: 'warning',
+    summary:
+      "The workspace's APNs credential is set to auto, and this app may not report its environment.",
+    remedy:
+      "Update the iOS SDK to 5.3.0 or later, which reports the app's APNs environment so an auto credential sends a development build to sandbox. Without that report auto sends to production, and a sandbox token is refused there.",
+    docs: IOS_PUSH_DOCS,
+  },
   'workspace.fcm_ios_not_enabled': {
     stage: 'workspace_ready',
     severity: 'blocker',
