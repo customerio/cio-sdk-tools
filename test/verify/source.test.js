@@ -561,54 +561,69 @@ function segmentStore(dir, key, userId) {
   );
 }
 
-test('the key the SDK recorded names the store, ahead of the newest Segment store', async () => {
-  const fs = require('fs');
-  const os = require('os');
-  const path = require('path');
-  const { readSdkState } = require('../../dist/verify/platform/ios/device');
+// Read with plutil, as iOS verification is: it runs only on macOS.
+const MACOS_ONLY = {
+  skip: process.platform !== 'darwin' && 'plutil is macOS-only',
+};
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  segmentStore(dir, 'pk_us_recorded', 'the-identified-user');
-  // Another Segment SDK in the app wrote its store last.
-  segmentStore(dir, 'foreignsegmentkey00', 'anonymous-of-the-other-sdk');
-  fs.utimesSync(
-    path.join(dir, 'com.segment.storage.pk_us_recorded.plist'),
-    new Date('2026-07-01'),
-    new Date('2026-07-01')
-  );
-  appDefaults(dir, 'io.customer.app', ['legacy_old_key', 'pk_us_recorded']);
+test(
+  'the key the SDK recorded names the store, ahead of the newest Segment store',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
 
-  const state = await readSdkState(dir, 'io.customer.app');
-  assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
-  assert.strictEqual(
-    state.cdpApiKeyInferred,
-    undefined,
-    "the SDK's own record is not a guess"
-  );
-  assert.strictEqual(state.userId, 'the-identified-user');
-  assert.ok(state.sources.includes('io.customer.app.plist'));
-  assert.ok(state.sources.includes('com.segment.storage.pk_us_recorded.plist'));
-});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    segmentStore(dir, 'pk_us_recorded', 'the-identified-user');
+    // Another Segment SDK in the app wrote its store last.
+    segmentStore(dir, 'foreignsegmentkey00', 'anonymous-of-the-other-sdk');
+    fs.utimesSync(
+      path.join(dir, 'com.segment.storage.pk_us_recorded.plist'),
+      new Date('2026-07-01'),
+      new Date('2026-07-01')
+    );
+    appDefaults(dir, 'io.customer.app', ['legacy_old_key', 'pk_us_recorded']);
 
-test('a recorded key is read before any store exists, and the store stays unread', async () => {
-  const fs = require('fs');
-  const os = require('os');
-  const path = require('path');
-  const { readSdkState } = require('../../dist/verify/platform/ios/device');
+    const state = await readSdkState(dir, 'io.customer.app');
+    assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
+    assert.strictEqual(
+      state.cdpApiKeyInferred,
+      undefined,
+      "the SDK's own record is not a guess"
+    );
+    assert.strictEqual(state.userId, 'the-identified-user');
+    assert.ok(state.sources.includes('io.customer.app.plist'));
+    assert.ok(
+      state.sources.includes('com.segment.storage.pk_us_recorded.plist')
+    );
+  }
+);
 
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  appDefaults(dir, 'io.customer.app', ['pk_us_recorded']);
-  const state = await readSdkState(dir, 'io.customer.app');
-  assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
-  assert.strictEqual(state.stores.cdp, false);
+test(
+  'a recorded key is read before any store exists, and the store stays unread',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
 
-  // Without a record the newest store's name is still the guess, marked as one.
-  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  segmentStore(bare, 'guessedkey0000', 'u');
-  const guessed = await readSdkState(bare, 'io.customer.app');
-  assert.strictEqual(guessed.cdpApiKey, 'guessedkey0000');
-  assert.strictEqual(guessed.cdpApiKeyInferred, true);
-});
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    appDefaults(dir, 'io.customer.app', ['pk_us_recorded']);
+    const state = await readSdkState(dir, 'io.customer.app');
+    assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
+    assert.strictEqual(state.stores.cdp, false);
+
+    // Without a record the newest store's name is still the guess, marked as one.
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    segmentStore(bare, 'guessedkey0000', 'u');
+    const guessed = await readSdkState(bare, 'io.customer.app');
+    assert.strictEqual(guessed.cdpApiKey, 'guessedkey0000');
+    assert.strictEqual(guessed.cdpApiKeyInferred, true);
+  }
+);
 
 test("another extension target's sources do not start the notification extension's SDK", () => {
   const {
