@@ -371,29 +371,48 @@ class NotificationService: UNNotificationServiceExtension {
   assert.strictEqual(shared.verdict, 'pass');
 });
 
-test("a key the store's own settings confirm is not a guess", () => {
+test("a siteId in a CDP store's settings does not make a guessed key the SDK's own", () => {
   const { applyStoreSettings } = require('../../dist/verify/platform/ios/device');
-  // `plutil -p` of the settings Customer.io's CDP wrote into the store: they carry the site id.
+  // Another Segment SDK in the app can share the plist, and a Customer.io destination adds a
+  // site id to its settings, so a site id does not say whose key the store is named for.
   const settings = `{
   "integrations" => {
-    "Customer.io Data Pipelines" => {
-      "apiKey" => "5f660a00000000000000"
+    "Customer.io" => {
       "siteId" => "04423b00000000000000"
+    }
+    "Segment.io" => {
+      "apiKey" => "5f660a00000000000000"
     }
   }
 }`;
-  const named = () => ({ cdpApiKey: '5f660a00000000000000', cdpApiKeyInferred: true, sources: [], stores: { sdk: false, context: false, cdp: true } });
-  const confirmed = named();
-  applyStoreSettings(confirmed, settings);
-  assert.strictEqual(confirmed.siteId, '04423b00000000000000');
-  assert.strictEqual(confirmed.cdpApiKey, '5f660a00000000000000');
-  assert.strictEqual(confirmed.cdpApiKeyInferred, undefined, 'settings with a site id say whose store it is');
+  const state = { cdpApiKey: '5f660a00000000000000', cdpApiKeyInferred: true, sources: [], stores: { sdk: false, context: false, cdp: true } };
+  applyStoreSettings(state, settings);
+  assert.strictEqual(state.siteId, '04423b00000000000000', 'the site id is still read');
+  assert.strictEqual(state.cdpApiKey, '5f660a00000000000000');
+  assert.strictEqual(state.cdpApiKeyInferred, true, 'the key stays a guess');
+  applyStoreSettings(state, undefined);
+  assert.strictEqual(state.cdpApiKeyInferred, true);
+});
 
-  // Settings with no site id say nothing about it: the key stays a guess.
-  const silent = named();
-  applyStoreSettings(silent, '{ "integrations" => { "Segment.io" => { "apiKey" => "5f660a00000000000000" } } }');
-  assert.strictEqual(silent.siteId, undefined);
-  assert.strictEqual(silent.cdpApiKeyInferred, true);
-  applyStoreSettings(silent, undefined);
-  assert.strictEqual(silent.cdpApiKeyInferred, true);
+test('an extension that starts the SDK through a typealias is found', () => {
+  const { initializesSdk } = require('../../dist/verify/platform/ios/source');
+  const aliased = `
+#if USE_FCM
+typealias PushInitializer = MessagingPushFCM
+#else
+typealias PushInitializer = MessagingPushAPN
+#endif
+class NotificationService: UNNotificationServiceExtension {
+    override init() {
+        super.init()
+        PushInitializer.initializeForExtension(withConfig: config)
+    }
+}`;
+  const result = initializesSdk([file('NotificationService.swift', aliased)], false);
+  assert.strictEqual(result.initializes, true);
+  assert.match(result.site, /NotificationService\.swift:\d+/);
+  // Any receiver counts, and the app's own `CustomerIO.initialize` still does not (not legacy).
+  assert.strictEqual(initializesSdk([file('A.swift', 'push.initializeForExtension(withConfig: config)')], false).initializes, true);
+  assert.strictEqual(initializesSdk([file('A.swift', 'CustomerIO.initialize(withConfig: config)')], false).initializes, false);
+  assert.strictEqual(initializesSdk([file('A.swift', '// Alias.initializeForExtension(withConfig: config)')], false).initializes, false);
 });

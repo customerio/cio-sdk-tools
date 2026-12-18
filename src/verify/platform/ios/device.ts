@@ -537,9 +537,10 @@ export async function readSdkState(
 }
 
 /**
- * What the CDP store's settings add. They carry the workspace's site id only when Customer.io
- * issued them, which shows the store is a Customer.io SDK's, so a key guessed from the store's
- * name is then that SDK's key and no longer a guess.
+ * What the CDP store's settings add: the workspace's site id and, failing a key, the key. A
+ * site id does not say whose key the store is named for, since another Segment SDK in the app
+ * can share the plist and a Customer.io destination adds a site id to its settings, so a key
+ * guessed from the store's name stays inferred.
  */
 export function applyStoreSettings(
   state: DeviceSdkState,
@@ -548,7 +549,6 @@ export function applyStoreSettings(
   if (!settings) return;
   state.siteId = settings.match(/"siteId"\s*=>\s*"([^"]+)"/)?.[1];
   state.cdpApiKey ||= settings.match(/"apiKey"\s*=>\s*"([^"]+)"/)?.[1];
-  if (state.siteId) state.cdpApiKeyInferred = undefined;
 }
 
 async function exists(file: string): Promise<boolean> {
