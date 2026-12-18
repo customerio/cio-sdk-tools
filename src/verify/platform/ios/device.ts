@@ -503,7 +503,10 @@ export async function readSdkState(
   );
   if (recorded) {
     state.sources.push(appDefaults);
-    state.cdpApiKey ||= recorded;
+    // The delivery context keeps the key it was last written with, which an app that has
+    // changed its key since leaves behind. The record is written on every launch, and the
+    // store below is read for this key, so the two have to say the same one.
+    state.cdpApiKey = recorded;
   }
 
   const entries: string[] = await fs

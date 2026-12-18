@@ -694,3 +694,31 @@ test("the sources of the project's other extension targets are told apart from t
     ['work/StagingNSE/NotificationService.swift']
   );
 });
+
+test(
+  'the recorded key wins over a key the delivery context kept from before the app changed it',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+    const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    segmentStore(preferences, 'pk_us_current', 'the-identified-user');
+    appDefaults(preferences, 'io.customer.app', [
+      'old_hex_key',
+      'pk_us_current',
+    ]);
+    const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(support, 'delivery_context.json'),
+      JSON.stringify({ cdpApiKey: 'old_hex_key' })
+    );
+
+    const state = await readSdkState(preferences, 'io.customer.app', support);
+    // The key and the store it is read from have to be the same key's.
+    assert.strictEqual(state.cdpApiKey, 'pk_us_current');
+    assert.strictEqual(state.userId, 'the-identified-user');
+  }
+);
