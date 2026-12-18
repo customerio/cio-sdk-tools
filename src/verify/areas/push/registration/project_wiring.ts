@@ -182,7 +182,13 @@ export async function projectWiring(input: WiringInput): Promise<WiringResult> {
     const nseSources = await nseSourcesFor(model, nse, sources);
     if (nseSources) {
       rung.checks.push(forwardingCheck(nseSources));
-      rung.checks.push(initializationCheck(nseSources, sources));
+      rung.checks.push(
+        initializationCheck(
+          nseSources,
+          sources,
+          otherExtensionSources(model, nse, sources)
+        )
+      );
       rung.checks.push(
         await appGroupCheck(model, app, nse, nseSources, sdkVersion?.version)
       );
@@ -572,6 +578,38 @@ export async function nseSourcesFor(
   return scoped.length > 0 ? scoped : undefined;
 }
 
+/**
+ * The sources of every app extension but this one, found as the extension's own are: the
+ * files beside its Info.plist.
+ */
+export function otherExtensionSources(
+  model: XcodeProjectModel,
+  nse: Target,
+  allSources: SwiftFile[]
+): SwiftFile[] {
+  const own = absolutePath(model.projectPath, nse.settings.INFOPLIST_FILE);
+  const ownDirectory = own ? path.dirname(own) : undefined;
+  const directories = extensionTargets(model)
+    .filter((target) => target.name !== nse.name)
+    .map((target) =>
+      absolutePath(model.projectPath, target.settings.INFOPLIST_FILE)
+    )
+    .filter((plist): plist is string => Boolean(plist))
+    .map((plist) => path.dirname(plist))
+    // A folder that holds this extension's own is not another extension's.
+    .filter(
+      (directory) =>
+        !ownDirectory ||
+        (ownDirectory !== directory &&
+          !ownDirectory.startsWith(`${directory}${path.sep}`))
+    );
+  return allSources.filter((file) =>
+    directories.some((directory) =>
+      file.absolutePath.startsWith(`${directory}${path.sep}`)
+    )
+  );
+}
+
 function forwardingCheck(nseSources: SwiftFile[]): Check {
   const result = forwardsToSdk(nseSources);
   if (result.forwards) {
@@ -605,14 +643,20 @@ function forwardingCheck(nseSources: SwiftFile[]): Check {
  */
 export function initializationCheck(
   nseSources: SwiftFile[],
-  allSources: SwiftFile[]
+  allSources: SwiftFile[],
+  otherExtensionSources: SwiftFile[] = []
 ): Check {
   const label = 'Extension starts the SDK';
   const own = initializesSdk(nseSources);
+  // Shared code is what this extension and the app both link. Another extension is its own
+  // process, so what it starts says nothing about this one.
   const shared = own.initializes
     ? own
     : initializesSdk(
-        allSources.filter((file) => !nseSources.includes(file)),
+        allSources.filter(
+          (file) =>
+            !nseSources.includes(file) && !otherExtensionSources.includes(file)
+        ),
         false
       );
   if (shared.initializes) {

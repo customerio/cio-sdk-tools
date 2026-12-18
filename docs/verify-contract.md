@@ -284,7 +284,7 @@ The SDK writes `sdk.state` when it starts and whenever the user or token changes
 |---|---|---|
 | iOS token | `Library/Preferences/io.customer.sdk.<bundle id>.shared.plist`: `pushDeviceToken` | |
 | iOS user | `Library/Application Support/io.customer.sdk.background/delivery_context.json`: `userId` (from 4.7.0) | `Library/Preferences/com.segment.storage.<key>.plist`: `segment.userId`, `segment.anonymousId` |
-| iOS key | `delivery_context.json`: `cdpApiKey`, only when the app allows background delivery | the `com.segment.storage.<key>.plist` file name |
+| iOS key | `delivery_context.json`: `cdpApiKey`, only when the app allows background delivery. From 4.12.0 the newest entry of `io.customer.sdk.analyticsWriteKeys` in `Library/Preferences/<bundle id>.plist`, which also names the store the identity is read from | the newest `com.segment.storage.<key>.plist` file name, marked as a guess |
 | Android token, key | `shared_prefs/io.customer.sdk.<package>.xml`: `device_token`, `config_settings` → `writeKey` | |
 | Android user | (the SDK keeps its own copy encrypted) | `shared_prefs/analytics-android-<key>.xml`: `segment.userId`, `segment.anonymousId` |
 
@@ -474,6 +474,10 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   The SDK registers the token against the identified profile. No devices means the token never reached the workspace, so every campaign send has nowhere to go.
 - **`profile.token_not_linked`** · blocker — The profile has devices, but not the token this target is holding.
   This is the failure that hides behind a green dashboard: the profile looks addressable and the phone in your hand is not the device that gets the push. Re-identify after the token was issued, or clear the stale devices. If the app was just installed or logged in, keep it open for about 30 seconds so its device registration reaches Customer.io, then run again: an app sent to the background holds it on the device.
+- **`profile.apns_environment_not_sandbox`** · blocker — The device saved a production APNs environment, and the workspace's credential is auto.
+  Customer.io routes an auto credential on the environment the device saved. A development build holds a sandbox token, and a campaign to it goes to production, where APNs refuses it. This tool's own test push goes to sandbox and still arrives, so only a real campaign misses. Make the app save sandbox (the iOS SDK does from 5.3.0, from the embedded provisioning profile), or set the credential to sandbox, then log in again. https://www.customer.io/docs/sdk/ios/push/
+- **`profile.apns_environment_missing`** · warning — The device's record has no APNs environment, and the workspace's credential is auto.
+  An auto credential sends to sandbox only a device that saved the sandbox environment, so a development build without one is sent to production, where APNs refuses its sandbox token. The iOS SDK saves it from 5.3.0, and a Catalyst build or an unreadable provisioning profile saves nothing. Update the SDK, or log in again if the device just registered, then run again. https://www.customer.io/docs/sdk/ios/push/
 - **`profile.app_identifier_mismatch`** · warning — The linked device's app identifier is not the bundle id being verified.
   Usually means two builds share a profile. Harmless for this run, but a send addressed to the profile may reach the other app.
 

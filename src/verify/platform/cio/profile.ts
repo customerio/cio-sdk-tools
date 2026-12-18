@@ -9,6 +9,8 @@ export interface ProfileDevice {
   /** The SDK's own record of notification authorization, as of the last sync. */
   pushEnabled?: string;
   sdkVersion?: string;
+  /** What the device saved as its APNs environment: what an `auto` credential routes on. */
+  apnsEnvironment?: string;
   lastUsed?: number;
 }
 
@@ -66,6 +68,7 @@ export async function findProfile(
           appIdentifier: attributes.app_identifier,
           pushEnabled: attributes.push_enabled,
           sdkVersion: attributes.cio_sdk_version,
+          apnsEnvironment: attributes.apns_environment,
           lastUsed: device.last_used as number | undefined,
         };
       }),

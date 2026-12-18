@@ -398,6 +398,22 @@ function environmentCheck(
       );
 }
 
+/**
+ * An `auto` credential sends a development build to sandbox only to a device whose saved
+ * APNs environment is sandbox, so such a device has to be checked for the saved value.
+ */
+export function needsSandboxReport(
+  facts: Pick<WorkspaceFacts, 'provider' | 'credential'>,
+  apsEnvironment?: string
+): boolean {
+  return (
+    facts.provider !== 'fcm' &&
+    facts.credential?.config === 'auto' &&
+    Boolean(apsEnvironment) &&
+    apsEnvironment !== 'production'
+  );
+}
+
 /** The iOS SDK reports its APNs environment as a device attribute from this version. */
 const REPORTS_ENVIRONMENT_SINCE = '5.3.0';
 

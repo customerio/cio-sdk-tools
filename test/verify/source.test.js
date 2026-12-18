@@ -241,15 +241,30 @@ test("the extension's key is read through the Env constant it names, comments ig
   });
 });
 
-test("a literal key at the call is read, and a name with two values is left unread", () => {
-  const literal = file('NSE/NotificationService.swift', 'MessagingPushConfigBuilder(cdpApiKey: "test-cdp-api-key")');
-  assert.strictEqual(extensionKey([literal], [literal]).value, 'test-cdp-api-key');
+test('a literal key at the call is read, and a name with two values is left unread', () => {
+  const literal = file(
+    'NSE/NotificationService.swift',
+    'MessagingPushConfigBuilder(cdpApiKey: "test-cdp-api-key")'
+  );
+  assert.strictEqual(
+    extensionKey([literal], [literal]).value,
+    'test-cdp-api-key'
+  );
 
-  const named = file('NSE/NotificationService.swift', 'MessagingPushConfigBuilder(cdpApiKey: Env.key)');
-  const perBuild = file('NSE/Env.swift', '#if USE_FCM\nstatic let key = "one"\n#else\nstatic let key = "two"\n#endif');
+  const named = file(
+    'NSE/NotificationService.swift',
+    'MessagingPushConfigBuilder(cdpApiKey: Env.key)'
+  );
+  const perBuild = file(
+    'NSE/Env.swift',
+    '#if USE_FCM\nstatic let key = "one"\n#else\nstatic let key = "two"\n#endif'
+  );
   assert.strictEqual(extensionKey([named], [named, perBuild]), undefined);
   // Computed at runtime: nothing to read.
-  const computed = file('NSE/NotificationService.swift', 'MessagingPushConfigBuilder(cdpApiKey: settings.key)');
+  const computed = file(
+    'NSE/NotificationService.swift',
+    'MessagingPushConfigBuilder(cdpApiKey: settings.key)'
+  );
   assert.strictEqual(extensionKey([computed], [computed]), undefined);
 });
 
@@ -262,14 +277,19 @@ test('the newest SDK store is read, and its name is the key the SDK runs with', 
   // An app that changed its key keeps a store for the old one.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
   const old = path.join(dir, 'com.segment.storage.localsmoke_key.plist');
-  const current = path.join(dir, 'com.segment.storage.5f660a00000000000000.plist');
+  const current = path.join(
+    dir,
+    'com.segment.storage.5f660a00000000000000.plist'
+  );
   fs.writeFileSync(old, '');
   fs.writeFileSync(current, '');
   fs.utimesSync(old, new Date('2026-07-01'), new Date('2026-07-01'));
 
   const state = await readSdkState(dir, 'io.customer.app');
   assert.strictEqual(state.cdpApiKey, '5f660a00000000000000');
-  assert.deepStrictEqual(state.sources, ['com.segment.storage.5f660a00000000000000.plist']);
+  assert.deepStrictEqual(state.sources, [
+    'com.segment.storage.5f660a00000000000000.plist',
+  ]);
 });
 
 test("the SDK's own delivery context names the user and the key, ahead of the CDP layer's store", async () => {
@@ -279,20 +299,34 @@ test("the SDK's own delivery context names the user and the key, ahead of the CD
   const { readSdkState } = require('../../dist/verify/platform/ios/device');
 
   const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  fs.writeFileSync(path.join(preferences, 'com.segment.storage.5f660a00000000000000.plist'), '');
+  fs.writeFileSync(
+    path.join(preferences, 'com.segment.storage.5f660a00000000000000.plist'),
+    ''
+  );
   const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
   fs.writeFileSync(
     path.join(support, 'delivery_context.json'),
-    JSON.stringify({ userId: 'u-42', apiHost: 'cdp.customer.io/v1', cdpApiKey: '1a2b3c4d00000000' })
+    JSON.stringify({
+      userId: 'u-42',
+      apiHost: 'cdp.customer.io/v1',
+      cdpApiKey: '1a2b3c4d00000000',
+    })
   );
 
   const state = await readSdkState(preferences, 'io.customer.app', support);
   assert.strictEqual(state.userId, 'u-42');
   assert.strictEqual(state.cdpApiKey, '1a2b3c4d00000000');
-  assert.deepStrictEqual(state.stores, { sdk: false, context: true, cdp: true });
+  assert.deepStrictEqual(state.stores, {
+    sdk: false,
+    context: true,
+    cdp: true,
+  });
 
   // Without the app opting into background delivery, the key stays off disk.
-  fs.writeFileSync(path.join(support, 'delivery_context.json'), JSON.stringify({ userId: 'u-42' }));
+  fs.writeFileSync(
+    path.join(support, 'delivery_context.json'),
+    JSON.stringify({ userId: 'u-42' })
+  );
   const keyless = await readSdkState(preferences, 'io.customer.app', support);
   assert.strictEqual(keyless.cdpApiKey, '5f660a00000000000000');
 });
@@ -304,12 +338,23 @@ test('which stores were there is said apart from what they held', async () => {
   const { readSdkState } = require('../../dist/verify/platform/ios/device');
 
   const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  const nothing = await readSdkState(empty, 'io.customer.app', path.join(empty, 'missing'));
-  assert.deepStrictEqual(nothing.stores, { sdk: false, context: false, cdp: false });
+  const nothing = await readSdkState(
+    empty,
+    'io.customer.app',
+    path.join(empty, 'missing')
+  );
+  assert.deepStrictEqual(nothing.stores, {
+    sdk: false,
+    context: false,
+    cdp: false,
+  });
 
   // The SDK's store is there and holds no token: that, and only that, says the SDK has none.
   fs.writeFileSync(path.join(empty, 'io.customer.app.shared.plist'), '');
-  fs.writeFileSync(path.join(empty, 'io.customer.sdk.io.customer.app.shared.plist'), '');
+  fs.writeFileSync(
+    path.join(empty, 'io.customer.sdk.io.customer.app.shared.plist'),
+    ''
+  );
   const held = await readSdkState(empty, 'io.customer.app');
   assert.strictEqual(held.stores.sdk, true);
   assert.strictEqual(held.pushDeviceToken, undefined);
@@ -321,21 +366,33 @@ test('a key taken from the name of a CDP store is marked as inferred', async () 
   const path = require('path');
   const { readSdkState } = require('../../dist/verify/platform/ios/device');
   const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  fs.writeFileSync(path.join(preferences, 'com.segment.storage.5f660a00000000000000.plist'), '');
+  fs.writeFileSync(
+    path.join(preferences, 'com.segment.storage.5f660a00000000000000.plist'),
+    ''
+  );
   const inferred = await readSdkState(preferences, 'io.customer.app');
   assert.strictEqual(inferred.cdpApiKey, '5f660a00000000000000');
   assert.strictEqual(inferred.cdpApiKeyInferred, true);
 
   const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
-  fs.writeFileSync(path.join(support, 'delivery_context.json'), JSON.stringify({ cdpApiKey: '1a2b3c4d00000000' }));
+  fs.writeFileSync(
+    path.join(support, 'delivery_context.json'),
+    JSON.stringify({ cdpApiKey: '1a2b3c4d00000000' })
+  );
   const said = await readSdkState(preferences, 'io.customer.app', support);
   assert.strictEqual(said.cdpApiKey, '1a2b3c4d00000000');
-  assert.strictEqual(said.cdpApiKeyInferred, undefined, "the SDK's own word is not a guess");
+  assert.strictEqual(
+    said.cdpApiKeyInferred,
+    undefined,
+    "the SDK's own word is not a guess"
+  );
 });
 
 test('an extension that forwards the request without starting the SDK is found', () => {
   const { initializesSdk } = require('../../dist/verify/platform/ios/source');
-  const { initializationCheck } = require('../../dist/verify/areas/push/registration/project_wiring');
+  const {
+    initializationCheck,
+  } = require('../../dist/verify/areas/push/registration/project_wiring');
   const forwarding = `
 import CioMessagingPushAPN
 class NotificationService: UNNotificationServiceExtension {
@@ -350,29 +407,65 @@ class NotificationService: UNNotificationServiceExtension {
         MessagingPushAPN.initializeForExtension(withConfig: MessagingPushConfigBuilder(cdpApiKey: key).build())
     }
 }`;
-  assert.strictEqual(initializesSdk([file('NotificationService.swift', forwarding)]).initializes, false);
+  assert.strictEqual(
+    initializesSdk([file('NotificationService.swift', forwarding)]).initializes,
+    false
+  );
   for (const call of [
     'MessagingPushAPN.initializeForExtension(withConfig: config)',
     'MessagingPushFCM.initializeForExtension(withConfig: config)',
     'MessagingPush.initializeForExtension(withConfig: config)',
     'CustomerIO.initialize(withConfig: config)',
   ]) {
-    assert.strictEqual(initializesSdk([file('NotificationService.swift', call)]).initializes, true, call);
+    assert.strictEqual(
+      initializesSdk([file('NotificationService.swift', call)]).initializes,
+      true,
+      call
+    );
   }
   // A call that only sits in a comment starts nothing.
-  assert.strictEqual(initializesSdk([file('NotificationService.swift', '// MessagingPushAPN.initializeForExtension(withConfig: config)')]).initializes, false);
+  assert.strictEqual(
+    initializesSdk([
+      file(
+        'NotificationService.swift',
+        '// MessagingPushAPN.initializeForExtension(withConfig: config)'
+      ),
+    ]).initializes,
+    false
+  );
 
-  const noInit = initializationCheck([file('Ext/NotificationService.swift', forwarding)], [file('Ext/NotificationService.swift', forwarding), file('App/AppDelegate.swift', 'CustomerIO.initialize(withConfig: config)')]);
+  const noInit = initializationCheck(
+    [file('Ext/NotificationService.swift', forwarding)],
+    [
+      file('Ext/NotificationService.swift', forwarding),
+      file(
+        'App/AppDelegate.swift',
+        'CustomerIO.initialize(withConfig: config)'
+      ),
+    ]
+  );
   assert.strictEqual(noInit.verdict, 'warn');
   assert.strictEqual(noInit.cause, 'wiring.nse_not_initialized');
-  assert.strictEqual(initializationCheck([file('Ext/NotificationService.swift', started)], []).verdict, 'pass');
+  assert.strictEqual(
+    initializationCheck([file('Ext/NotificationService.swift', started)], [])
+      .verdict,
+    'pass'
+  );
   // Started from shared code the extension links: found there, so not flagged.
-  const shared = initializationCheck([file('Ext/NotificationService.swift', forwarding)], [file('Ext/NotificationService.swift', forwarding), file('Shared/Boot.swift', started)]);
+  const shared = initializationCheck(
+    [file('Ext/NotificationService.swift', forwarding)],
+    [
+      file('Ext/NotificationService.swift', forwarding),
+      file('Shared/Boot.swift', started),
+    ]
+  );
   assert.strictEqual(shared.verdict, 'pass');
 });
 
 test("a siteId in a CDP store's settings does not make a guessed key the SDK's own", () => {
-  const { applyStoreSettings } = require('../../dist/verify/platform/ios/device');
+  const {
+    applyStoreSettings,
+  } = require('../../dist/verify/platform/ios/device');
   // Another Segment SDK in the app can share the plist, and a Customer.io destination adds a
   // site id to its settings, so a site id does not say whose key the store is named for.
   const settings = `{
@@ -385,9 +478,18 @@ test("a siteId in a CDP store's settings does not make a guessed key the SDK's o
     }
   }
 }`;
-  const state = { cdpApiKey: '5f660a00000000000000', cdpApiKeyInferred: true, sources: [], stores: { sdk: false, context: false, cdp: true } };
+  const state = {
+    cdpApiKey: '5f660a00000000000000',
+    cdpApiKeyInferred: true,
+    sources: [],
+    stores: { sdk: false, context: false, cdp: true },
+  };
   applyStoreSettings(state, settings);
-  assert.strictEqual(state.siteId, '04423b00000000000000', 'the site id is still read');
+  assert.strictEqual(
+    state.siteId,
+    '04423b00000000000000',
+    'the site id is still read'
+  );
   assert.strictEqual(state.cdpApiKey, '5f660a00000000000000');
   assert.strictEqual(state.cdpApiKeyInferred, true, 'the key stays a guess');
   applyStoreSettings(state, undefined);
@@ -408,11 +510,172 @@ class NotificationService: UNNotificationServiceExtension {
         PushInitializer.initializeForExtension(withConfig: config)
     }
 }`;
-  const result = initializesSdk([file('NotificationService.swift', aliased)], false);
+  const result = initializesSdk(
+    [file('NotificationService.swift', aliased)],
+    false
+  );
   assert.strictEqual(result.initializes, true);
   assert.match(result.site, /NotificationService\.swift:\d+/);
   // Any receiver counts, and the app's own `CustomerIO.initialize` still does not (not legacy).
-  assert.strictEqual(initializesSdk([file('A.swift', 'push.initializeForExtension(withConfig: config)')], false).initializes, true);
-  assert.strictEqual(initializesSdk([file('A.swift', 'CustomerIO.initialize(withConfig: config)')], false).initializes, false);
-  assert.strictEqual(initializesSdk([file('A.swift', '// Alias.initializeForExtension(withConfig: config)')], false).initializes, false);
+  assert.strictEqual(
+    initializesSdk(
+      [file('A.swift', 'push.initializeForExtension(withConfig: config)')],
+      false
+    ).initializes,
+    true
+  );
+  assert.strictEqual(
+    initializesSdk(
+      [file('A.swift', 'CustomerIO.initialize(withConfig: config)')],
+      false
+    ).initializes,
+    false
+  );
+  assert.strictEqual(
+    initializesSdk(
+      [file('A.swift', '// Alias.initializeForExtension(withConfig: config)')],
+      false
+    ).initializes,
+    false
+  );
+});
+
+// The SDK records the keys it ran with, most recent last, in the app's own defaults. Reading
+// that beats guessing from whichever Segment store was written last, which another Segment
+// SDK in the app can own.
+function appDefaults(dir, bundleId, keys) {
+  const fs = require('fs');
+  const path = require('path');
+  const items = keys.map((key) => `<string>${key}</string>`).join('');
+  fs.writeFileSync(
+    path.join(dir, `${bundleId}.plist`),
+    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>io.customer.sdk.analyticsWriteKeys</key><array>${items}</array></dict></plist>`
+  );
+}
+function segmentStore(dir, key, userId) {
+  const fs = require('fs');
+  const path = require('path');
+  fs.writeFileSync(
+    path.join(dir, `com.segment.storage.${key}.plist`),
+    `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>segment.userId</key><string>${userId}</string></dict></plist>`
+  );
+}
+
+test('the key the SDK recorded names the store, ahead of the newest Segment store', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  segmentStore(dir, 'pk_us_recorded', 'the-identified-user');
+  // Another Segment SDK in the app wrote its store last.
+  segmentStore(dir, 'foreignsegmentkey00', 'anonymous-of-the-other-sdk');
+  fs.utimesSync(
+    path.join(dir, 'com.segment.storage.pk_us_recorded.plist'),
+    new Date('2026-07-01'),
+    new Date('2026-07-01')
+  );
+  appDefaults(dir, 'io.customer.app', ['legacy_old_key', 'pk_us_recorded']);
+
+  const state = await readSdkState(dir, 'io.customer.app');
+  assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
+  assert.strictEqual(
+    state.cdpApiKeyInferred,
+    undefined,
+    "the SDK's own record is not a guess"
+  );
+  assert.strictEqual(state.userId, 'the-identified-user');
+  assert.ok(state.sources.includes('io.customer.app.plist'));
+  assert.ok(state.sources.includes('com.segment.storage.pk_us_recorded.plist'));
+});
+
+test('a recorded key is read before any store exists, and the store stays unread', async () => {
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  appDefaults(dir, 'io.customer.app', ['pk_us_recorded']);
+  const state = await readSdkState(dir, 'io.customer.app');
+  assert.strictEqual(state.cdpApiKey, 'pk_us_recorded');
+  assert.strictEqual(state.stores.cdp, false);
+
+  // Without a record the newest store's name is still the guess, marked as one.
+  const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+  segmentStore(bare, 'guessedkey0000', 'u');
+  const guessed = await readSdkState(bare, 'io.customer.app');
+  assert.strictEqual(guessed.cdpApiKey, 'guessedkey0000');
+  assert.strictEqual(guessed.cdpApiKeyInferred, true);
+});
+
+test("another extension target's sources do not start the notification extension's SDK", () => {
+  const {
+    initializationCheck,
+  } = require('../../dist/verify/areas/push/registration/project_wiring');
+  const forwarding = `
+class NotificationService: UNNotificationServiceExtension {
+    override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        MessagingPushAPN.shared.didReceive(request, withContentHandler: contentHandler)
+    }
+}`;
+  const started = `
+class NotificationService: UNNotificationServiceExtension {
+    override init() {
+        super.init()
+        MessagingPushAPN.initializeForExtension(withConfig: MessagingPushConfigBuilder(cdpApiKey: key).build())
+    }
+}`;
+  const production = file('ProdNSE/NotificationService.swift', forwarding);
+  const staging = file('StagingNSE/NotificationService.swift', started);
+  const boot = file('Shared/Boot.swift', started);
+
+  // A staging extension that starts the SDK says nothing about the production one.
+  const flagged = initializationCheck(
+    [production],
+    [production, staging],
+    [staging]
+  );
+  assert.strictEqual(flagged.verdict, 'warn');
+  assert.strictEqual(flagged.cause, 'wiring.nse_not_initialized');
+  // Shared code both link still counts.
+  assert.strictEqual(
+    initializationCheck([production], [production, staging, boot], [staging])
+      .verdict,
+    'pass'
+  );
+});
+
+test("the sources of the project's other extension targets are told apart from the extension's own", () => {
+  const {
+    otherExtensionSources,
+  } = require('../../dist/verify/areas/push/registration/project_wiring');
+  const extension = (name, plist) => ({
+    name,
+    productType: 'com.apple.product-type.app-extension',
+    settings: { INFOPLIST_FILE: plist },
+  });
+  const production = extension('ProdNSE', 'ProdNSE/Info.plist');
+  const model = {
+    projectPath: '/work/App.xcodeproj',
+    targets: [
+      {
+        name: 'App',
+        productType: 'com.apple.product-type.application',
+        settings: {},
+      },
+      production,
+      extension('StagingNSE', 'StagingNSE/Info.plist'),
+    ],
+  };
+  const sources = [
+    file('work/ProdNSE/NotificationService.swift', ''),
+    file('work/StagingNSE/NotificationService.swift', ''),
+    file('work/Shared/Boot.swift', ''),
+  ];
+  assert.deepStrictEqual(
+    otherExtensionSources(model, production, sources).map((f) => f.path),
+    ['work/StagingNSE/NotificationService.swift']
+  );
 });

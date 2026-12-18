@@ -494,7 +494,28 @@ export async function readSdkState(
     }
   }
 
-  const entries = await fs.readdir(preferencesDirectory).catch(() => []);
+  // From 4.12.0 the SDK records every key it ran with, most recent last, in the app's own
+  // defaults, on each launch. That is the SDK's word for which store is its own, where the
+  // newest store may belong to another Segment SDK in the app.
+  const appDefaults = `${bundleId}.plist`;
+  const recorded = await recordedWriteKey(
+    path.join(preferencesDirectory, appDefaults)
+  );
+  if (recorded) {
+    state.sources.push(appDefaults);
+    state.cdpApiKey ||= recorded;
+  }
+
+  const entries: string[] = await fs
+    .readdir(preferencesDirectory)
+    .catch(() => []);
+  if (recorded) {
+    // Only the recorded key's store: another store's identity is another SDK's.
+    const own = `com.segment.storage.${recorded}.plist`;
+    if (!entries.includes(own)) return state;
+    return readCdpStore(state, preferencesDirectory, own);
+  }
+
   // One store per key the app has ever run with, so an app that changed its key keeps the
   // old one too. The newest is the one the SDK is writing to now.
   const stores = await Promise.all(
@@ -516,11 +537,22 @@ export async function readSdkState(
   const cdpStore = stores.sort((a, b) => b.modified - a.modified)[0]?.entry;
   if (!cdpStore) return state;
 
+  return readCdpStore(state, preferencesDirectory, cdpStore);
+}
+
+/**
+ * The identity and settings in one CDP store. A key nobody said is guessed from the store's
+ * name, which is the key the SDK was initialized with, and marked as a guess. The settings
+ * carry it too, but only once Customer.io has answered for it, which a dead key never gets.
+ */
+async function readCdpStore(
+  state: DeviceSdkState,
+  preferencesDirectory: string,
+  cdpStore: string
+): Promise<DeviceSdkState> {
   const cdpPath = path.join(preferencesDirectory, cdpStore);
   state.stores.cdp = true;
   state.sources.push(cdpStore);
-  // The store is named after the key the SDK was initialized with. The settings below carry
-  // it too, but only once Customer.io has answered for it, which a dead key never gets.
   if (!state.cdpApiKey) {
     state.cdpApiKey = cdpStore.slice(
       'com.segment.storage.'.length,
@@ -534,6 +566,33 @@ export async function readSdkState(
   applyStoreSettings(state, await nestedPlist(cdpPath, 'segment\\.settings'));
 
   return state;
+}
+
+/** The newest key in the SDK's list of the keys it has run with, if the app has one. */
+async function recordedWriteKey(file: string): Promise<string | undefined> {
+  const { stdout, code } = await run(
+    'plutil',
+    [
+      '-extract',
+      'io\\.customer\\.sdk\\.analyticsWriteKeys',
+      'json',
+      '-o',
+      '-',
+      file,
+    ],
+    30_000
+  );
+  if (code !== 0) return undefined;
+  try {
+    const keys: unknown = JSON.parse(stdout);
+    if (!Array.isArray(keys)) return undefined;
+    const named = keys.filter(
+      (key): key is string => typeof key === 'string' && key.length > 0
+    );
+    return named[named.length - 1];
+  } catch {
+    return undefined;
+  }
 }
 
 /**

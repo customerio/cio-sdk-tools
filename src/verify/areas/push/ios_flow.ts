@@ -28,6 +28,7 @@ import { projectWiring } from './registration/project_wiring';
 import { setAppState } from '../../platform/ios/app_state';
 import {
   gatherWorkspace,
+  needsSandboxReport,
   workspaceReady,
 } from './registration/workspace_ready';
 import { PushLadder, RUNG_TITLES } from './types';
@@ -193,6 +194,7 @@ export async function climb(
       anonymousId: device.sdk?.anonymousId,
       token: device.sdk?.pushDeviceToken,
       tokenFromProfile,
+      autoSandboxExpected: needsSandboxReport(workspace, wiring.apsEnvironment),
       candidates: selection.resolution.candidates,
       onSweep: (workspace) =>
         profileRung.phase(`looking in ${workspace.name ?? workspace.id}`),

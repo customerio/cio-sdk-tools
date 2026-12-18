@@ -518,6 +518,24 @@ export const CAUSES: Record<string, PushCause> = {
     remedy:
       'This is the failure that hides behind a green dashboard: the profile looks addressable and the phone in your hand is not the device that gets the push. Re-identify after the token was issued, or clear the stale devices. If the app was just installed or logged in, keep it open for about 30 seconds so its device registration reaches Customer.io, then run again: an app sent to the background holds it on the device.',
   },
+  'profile.apns_environment_not_sandbox': {
+    stage: 'profile_linked',
+    severity: 'blocker',
+    summary:
+      "The device saved a production APNs environment, and the workspace's credential is auto.",
+    remedy:
+      "Customer.io routes an auto credential on the environment the device saved. A development build holds a sandbox token, and a campaign to it goes to production, where APNs refuses it. This tool's own test push goes to sandbox and still arrives, so only a real campaign misses. Make the app save sandbox (the iOS SDK does from 5.3.0, from the embedded provisioning profile), or set the credential to sandbox, then log in again.",
+    docs: IOS_PUSH_DOCS,
+  },
+  'profile.apns_environment_missing': {
+    stage: 'profile_linked',
+    severity: 'warning',
+    summary:
+      "The device's record has no APNs environment, and the workspace's credential is auto.",
+    remedy:
+      'An auto credential sends to sandbox only a device that saved the sandbox environment, so a development build without one is sent to production, where APNs refuses its sandbox token. The iOS SDK saves it from 5.3.0, and a Catalyst build or an unreadable provisioning profile saves nothing. Update the SDK, or log in again if the device just registered, then run again.',
+    docs: IOS_PUSH_DOCS,
+  },
   'profile.app_identifier_mismatch': {
     stage: 'profile_linked',
     severity: 'warning',
