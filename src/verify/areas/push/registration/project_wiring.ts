@@ -25,6 +25,7 @@ import {
   analyzeSources,
   extensionKey,
   forwardsToSdk,
+  initializesSdk,
   readSwiftSources,
 } from '../../../platform/ios/source';
 import { WrapperSdk, loadWrapper } from '../../../platform/framework';
@@ -181,6 +182,13 @@ export async function projectWiring(input: WiringInput): Promise<WiringResult> {
     const nseSources = await nseSourcesFor(model, nse, sources);
     if (nseSources) {
       rung.checks.push(forwardingCheck(nseSources));
+      rung.checks.push(
+        initializationCheck(
+          nseSources,
+          sources,
+          otherExtensionSources(model, nse, sources)
+        )
+      );
       rung.checks.push(
         await appGroupCheck(model, app, nse, nseSources, sdkVersion?.version)
       );
@@ -570,6 +578,38 @@ export async function nseSourcesFor(
   return scoped.length > 0 ? scoped : undefined;
 }
 
+/**
+ * The sources of every app extension but this one, found as the extension's own are: the
+ * files beside its Info.plist.
+ */
+export function otherExtensionSources(
+  model: XcodeProjectModel,
+  nse: Target,
+  allSources: SwiftFile[]
+): SwiftFile[] {
+  const own = absolutePath(model.projectPath, nse.settings.INFOPLIST_FILE);
+  const ownDirectory = own ? path.dirname(own) : undefined;
+  const directories = extensionTargets(model)
+    .filter((target) => target.name !== nse.name)
+    .map((target) =>
+      absolutePath(model.projectPath, target.settings.INFOPLIST_FILE)
+    )
+    .filter((plist): plist is string => Boolean(plist))
+    .map((plist) => path.dirname(plist))
+    // A folder that holds this extension's own is not another extension's.
+    .filter(
+      (directory) =>
+        !ownDirectory ||
+        (ownDirectory !== directory &&
+          !ownDirectory.startsWith(`${directory}${path.sep}`))
+    );
+  return allSources.filter((file) =>
+    directories.some((directory) =>
+      file.absolutePath.startsWith(`${directory}${path.sep}`)
+    )
+  );
+}
+
 function forwardingCheck(nseSources: SwiftFile[]): Check {
   const result = forwardsToSdk(nseSources);
   if (result.forwards) {
@@ -593,6 +633,39 @@ function forwardingCheck(nseSources: SwiftFile[]): Check {
       ...nseSources.map((file) => `searched ${file.path}`),
     ]
   );
+}
+
+/**
+ * The extension starts the SDK itself, in its own sources or in shared code it links. An
+ * extension that forwards the request to an SDK that was never started passes the forwarding
+ * check, shows the push, and records no delivery. A warning, as forwarding is: the
+ * delivered record is what proves it for real.
+ */
+export function initializationCheck(
+  nseSources: SwiftFile[],
+  allSources: SwiftFile[],
+  otherExtensionSources: SwiftFile[] = []
+): Check {
+  const label = 'Extension starts the SDK';
+  const own = initializesSdk(nseSources);
+  // Shared code is what this extension and the app both link. Another extension is its own
+  // process, so what it starts says nothing about this one.
+  const shared = own.initializes
+    ? own
+    : initializesSdk(
+        allSources.filter(
+          (file) =>
+            !nseSources.includes(file) && !otherExtensionSources.includes(file)
+        ),
+        false
+      );
+  if (shared.initializes) {
+    return pass('nse_initializes_sdk', label, shared.site ? [shared.site] : []);
+  }
+  return warn('nse_initializes_sdk', label, 'wiring.nse_not_initialized', [
+    'no call that starts the SDK in the extension, for example MessagingPushAPN.initializeForExtension',
+    ...nseSources.map((file) => `searched ${file.path}`),
+  ]);
 }
 
 /** The first iOS SDK that shares state with its extension through an App Group. */

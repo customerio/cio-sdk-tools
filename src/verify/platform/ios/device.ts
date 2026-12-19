@@ -435,6 +435,11 @@ export interface DeviceSdkState {
   /** From the SDK's server-issued settings: the one link from this build to a workspace. */
   siteId?: string;
   cdpApiKey?: string;
+  /**
+   * The key was guessed from the name of the newest CDP store, not said by the SDK: that
+   * store may belong to another Segment SDK in the app.
+   */
+  cdpApiKeyInferred?: boolean;
   /** Files the values came from, for the report's evidence. */
   sources: string[];
   /**
@@ -489,7 +494,31 @@ export async function readSdkState(
     }
   }
 
-  const entries = await fs.readdir(preferencesDirectory).catch(() => []);
+  // From 4.12.0 the SDK records every key it ran with, most recent last, in the app's own
+  // defaults, on each launch. That is the SDK's word for which store is its own, where the
+  // newest store may belong to another Segment SDK in the app.
+  const appDefaults = `${bundleId}.plist`;
+  const recorded = await recordedWriteKey(
+    path.join(preferencesDirectory, appDefaults)
+  );
+  if (recorded) {
+    state.sources.push(appDefaults);
+    // The delivery context keeps the key it was last written with, which an app that has
+    // changed its key since leaves behind. The record is written on every launch, and the
+    // store below is read for this key, so the two have to say the same one.
+    state.cdpApiKey = recorded;
+  }
+
+  const entries: string[] = await fs
+    .readdir(preferencesDirectory)
+    .catch(() => []);
+  if (recorded) {
+    // Only the recorded key's store: another store's identity is another SDK's.
+    const own = `com.segment.storage.${recorded}.plist`;
+    if (!entries.includes(own)) return state;
+    return readCdpStore(state, preferencesDirectory, own, true);
+  }
+
   // One store per key the app has ever run with, so an app that changed its key keeps the
   // old one too. The newest is the one the SDK is writing to now.
   const stores = await Promise.all(
@@ -511,25 +540,84 @@ export async function readSdkState(
   const cdpStore = stores.sort((a, b) => b.modified - a.modified)[0]?.entry;
   if (!cdpStore) return state;
 
+  return readCdpStore(state, preferencesDirectory, cdpStore);
+}
+
+/**
+ * The identity and settings in one CDP store. A key nobody said is guessed from the store's
+ * name, which is the key the SDK was initialized with, and marked as a guess. The settings
+ * carry it too, but only once Customer.io has answered for it, which a dead key never gets.
+ */
+async function readCdpStore(
+  state: DeviceSdkState,
+  preferencesDirectory: string,
+  cdpStore: string,
+  storeIsRecorded = false
+): Promise<DeviceSdkState> {
   const cdpPath = path.join(preferencesDirectory, cdpStore);
   state.stores.cdp = true;
   state.sources.push(cdpStore);
-  // The store is named after the key the SDK was initialized with. The settings below carry
-  // it too, but only once Customer.io has answered for it, which a dead key never gets.
-  state.cdpApiKey ||= cdpStore.slice(
-    'com.segment.storage.'.length,
-    -'.plist'.length
-  );
-  state.userId ||= await plistString(cdpPath, 'segment\\.userId');
+  if (!state.cdpApiKey) {
+    state.cdpApiKey = cdpStore.slice(
+      'com.segment.storage.'.length,
+      -'.plist'.length
+    );
+    state.cdpApiKeyInferred = true;
+  }
+  const storedUser = await plistString(cdpPath, 'segment\\.userId');
+  // A recorded key's store is the SDK's own record for that key. The delivery context may
+  // still hold the user saved under the key before a key change, and the profile lookup
+  // runs in this key's workspace, so the store's user comes first. A store with none
+  // leaves the context's user in place.
+  if (storeIsRecorded) state.userId = storedUser || state.userId;
+  else state.userId ||= storedUser;
   state.anonymousId = await plistString(cdpPath, 'segment\\.anonymousId');
 
-  const settings = await nestedPlist(cdpPath, 'segment\\.settings');
-  if (settings) {
-    state.siteId = settings.match(/"siteId"\s*=>\s*"([^"]+)"/)?.[1];
-    state.cdpApiKey ||= settings.match(/"apiKey"\s*=>\s*"([^"]+)"/)?.[1];
-  }
+  applyStoreSettings(state, await nestedPlist(cdpPath, 'segment\\.settings'));
 
   return state;
+}
+
+/** The newest key in the SDK's list of the keys it has run with, if the app has one. */
+async function recordedWriteKey(file: string): Promise<string | undefined> {
+  const { stdout, code } = await run(
+    'plutil',
+    [
+      '-extract',
+      'io\\.customer\\.sdk\\.analyticsWriteKeys',
+      'json',
+      '-o',
+      '-',
+      file,
+    ],
+    30_000
+  );
+  if (code !== 0) return undefined;
+  try {
+    const keys: unknown = JSON.parse(stdout);
+    if (!Array.isArray(keys)) return undefined;
+    const named = keys.filter(
+      (key): key is string => typeof key === 'string' && key.length > 0
+    );
+    return named[named.length - 1];
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * What the CDP store's settings add: the workspace's site id and, failing a key, the key. A
+ * site id does not say whose key the store is named for, since another Segment SDK in the app
+ * can share the plist and a Customer.io destination adds a site id to its settings, so a key
+ * guessed from the store's name stays inferred.
+ */
+export function applyStoreSettings(
+  state: DeviceSdkState,
+  settings: string | undefined
+): void {
+  if (!settings) return;
+  state.siteId = settings.match(/"siteId"\s*=>\s*"([^"]+)"/)?.[1];
+  state.cdpApiKey ||= settings.match(/"apiKey"\s*=>\s*"([^"]+)"/)?.[1];
 }
 
 async function exists(file: string): Promise<boolean> {

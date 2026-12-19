@@ -237,6 +237,41 @@ export function forwardsToSdk(files: SwiftFile[]): ForwardingResult {
   return { forwards: site !== undefined, site, declaresEntryPoint };
 }
 
+export interface InitializationResult {
+  initializes: boolean;
+  /** `file:line` of the call, when one was found. */
+  site?: string;
+}
+
+/**
+ * Does this code start the SDK inside the extension? The extension is its own process, so
+ * the app's initialization does not reach it: without a call there, the SDK shows the push
+ * unchanged and records nothing. `initializeForExtension` is the call from iOS SDK 4, on any
+ * receiver, since an extension often reaches `MessagingPushAPN` or `MessagingPushFCM` through
+ * a typealias; the earlier majors set the extension up with `CustomerIO.initialize`, which
+ * counts only when `legacy` is set, since in the app's own sources it starts the app and
+ * nothing else.
+ */
+export function initializesSdk(
+  files: SwiftFile[],
+  legacy = true
+): InitializationResult {
+  const call = legacy
+    ? /\b(?:[A-Za-z_]\w*\s*\.\s*initializeForExtension|CustomerIO\s*\.\s*initialize)\s*\(/
+    : /\b[A-Za-z_]\w*\s*\.\s*initializeForExtension\s*\(/;
+  for (const file of files) {
+    const text = withoutComments(file.text);
+    const found = call.exec(text);
+    if (found) {
+      return {
+        initializes: true,
+        site: `${file.path}:${lineAt(text, found.index)}`,
+      };
+    }
+  }
+  return { initializes: false };
+}
+
 export interface KeyLiteral {
   value: string;
   /** `file:line` of the literal, which is where it would be changed. */

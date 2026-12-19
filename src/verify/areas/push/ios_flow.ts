@@ -28,6 +28,7 @@ import { projectWiring } from './registration/project_wiring';
 import { setAppState } from '../../platform/ios/app_state';
 import {
   gatherWorkspace,
+  needsSandboxReport,
   workspaceReady,
 } from './registration/workspace_ready';
 import { PushLadder, RUNG_TITLES } from './types';
@@ -35,7 +36,7 @@ import { VerifyPushOptions, evidenceDirectoryFor } from './options';
 import { ClimbResult, skipRest, skipSending } from './climb';
 import { addSent, askToSend, skipUnreadable, tapPlanFor } from './sending';
 import { watchProgress } from '../../platform/observe';
-import { versionChecked } from '../../platform/sdk_version';
+import { sdkKeyTrusted } from '../../platform/sdk_version';
 import { profileToken, readIosStateLine } from './state_line';
 
 /**
@@ -127,10 +128,18 @@ export async function climb(
       resolution: selection.resolution,
       sdkKey: device.sdk?.cdpApiKey,
       sdkKeyPrefix: device.stateLine?.keyPrefix,
-      sdkKeyChecked: versionChecked('ios', device.sdkVersion?.version),
+      sdkKeyChecked: sdkKeyTrusted(
+        'ios',
+        device.sdkVersion?.version,
+        device.sdk?.cdpApiKeyInferred
+      ),
       extensionKey: wiring.extensionKey,
     });
-    const ready = workspaceReady(workspace, wiring.apsEnvironment);
+    const ready = workspaceReady(
+      workspace,
+      wiring.apsEnvironment,
+      device.sdkVersion?.version
+    );
     ladder.adopt(ready, workspaceTimer());
     workspaceRung.done(ready);
     if (ladder.halted) {
@@ -185,6 +194,7 @@ export async function climb(
       anonymousId: device.sdk?.anonymousId,
       token: device.sdk?.pushDeviceToken,
       tokenFromProfile,
+      autoSandboxExpected: needsSandboxReport(workspace, wiring.apsEnvironment),
       candidates: selection.resolution.candidates,
       onSweep: (workspace) =>
         profileRung.phase(`looking in ${workspace.name ?? workspace.id}`),

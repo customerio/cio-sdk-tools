@@ -60,7 +60,9 @@ test('versions compare by number, and only a known major is a checked one', () =
   assert.ok(versionChecked('ios', '3.10.1'));
   assert.ok(versionChecked('android', '4.23.2'));
   assert.ok(!versionChecked('android', '3.9.0'));
-  assert.ok(!versionChecked('ios', '5.0.0'));
+  assert.ok(versionChecked('ios', '5.0.0'));
+  assert.ok(versionChecked('android', '5.3.0'));
+  assert.ok(!versionChecked('ios', '6.0.0'));
   assert.ok(!versionChecked('ios', undefined));
 });
 

@@ -16,8 +16,8 @@ export type SdkPlatform = 'ios' | 'android';
  * its token somewhere else entirely.
  */
 export const CHECKED_MAJORS: Record<SdkPlatform, number[]> = {
-  ios: [3, 4],
-  android: [4],
+  ios: [3, 4, 5],
+  android: [4, 5],
 };
 
 export function versionParts(version: string): number[] | undefined {
@@ -46,6 +46,22 @@ export function versionChecked(
 ): boolean {
   const major = version ? versionParts(version)?.[0] : undefined;
   return major !== undefined && CHECKED_MAJORS[platform].includes(major);
+}
+
+/**
+ * Whether a key read off the device settles a "foreign key" finding. The key is trusted where
+ * the version is checked, except that on major 5 and later a key guessed from the name of the
+ * newest Segment store (`inferred`) may belong to another Segment SDK in the app, so it
+ * proves nothing there.
+ */
+export function sdkKeyTrusted(
+  platform: SdkPlatform,
+  version: string | undefined,
+  inferred: boolean | undefined
+): boolean {
+  if (!versionChecked(platform, version)) return false;
+  const major = versionParts(version as string)?.[0] ?? 0;
+  return !(inferred && major >= 5);
 }
 
 /**

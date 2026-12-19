@@ -27,6 +27,11 @@ export interface ProfileInput {
   tokenFromProfile?: boolean;
   bundleId?: string;
   /**
+   * The workspace's credential is `auto` and the build is a development one, so a campaign
+   * reaches this device only if the device's saved APNs environment is sandbox.
+   */
+  autoSandboxExpected?: boolean;
+  /**
    * The other workspaces this login can read. Only used when the chosen one disappoints:
    * an identity or a device found elsewhere turns "no profile here" into "here is where
    * your app is actually reporting", which is the whole point of choosing a workspace
@@ -306,6 +311,48 @@ export function describeHits(hits: IdentityHit[]): string[] {
 }
 
 /** Exported for tests: the linking judgement is pure, the lookup around it is not. */
+/** What Customer.io's UI API returns for an attribute the login's role may not see. */
+const MASKED_ATTRIBUTE = '******';
+
+/**
+ * What an `auto` credential routes on is the environment the device saved, not the SDK
+ * version that would save it: a Catalyst build or an unreadable provisioning profile saves
+ * nothing, and an app can overwrite the value. The tool's own test send forces sandbox, so
+ * this is the only place such a device shows.
+ */
+function apnsEnvironmentCheck(rawSaved?: string): Check {
+  const label = 'Device saved the sandbox APNs environment';
+  // Services lowercases and trims the value before it routes on it.
+  const saved = rawSaved?.trim().toLowerCase();
+  if (saved === 'sandbox') {
+    return pass('device_apns_environment', label, [
+      'apns_environment sandbox in Customer.io, so an auto credential sends to sandbox',
+    ]);
+  }
+  // A role that hides device data reads a mask for the value: unknown, not production.
+  if (saved && saved !== MASKED_ATTRIBUTE) {
+    return fail(
+      'device_apns_environment',
+      label,
+      'profile.apns_environment_not_sandbox',
+      [
+        `apns_environment ${saved} in Customer.io`,
+        'a development build holds a sandbox token',
+      ]
+    );
+  }
+  return warn(
+    'device_apns_environment',
+    label,
+    'profile.apns_environment_missing',
+    [
+      saved
+        ? 'apns_environment is hidden from this login, so it cannot be read'
+        : "the profile's device record has no apns_environment",
+    ]
+  );
+}
+
 export function deviceLinkChecks(profile: Profile, input: ProfileInput) {
   const token = input.token as string;
   const linked = profile.devices.find((device) => device.id === token);
@@ -368,6 +415,10 @@ export function deviceLinkChecks(profile: Profile, input: ProfileInput) {
         : []),
     ]),
   ];
+
+  if (input.autoSandboxExpected) {
+    checks.push(apnsEnvironmentCheck(linked.apnsEnvironment));
+  }
 
   if (
     input.bundleId &&

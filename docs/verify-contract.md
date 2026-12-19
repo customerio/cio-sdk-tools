@@ -216,7 +216,7 @@ Each is found by one step (`stage`) and listed in [the appendix](#appendix-every
 - **iOS:** macOS with Xcode, and a booted simulator or a USB-connected, unlocked iPhone running a development build. An iPhone's logs need `idevicesyslog` (`brew install libimobiledevice`).
 - **Android:** `adb`, and a running emulator or connected device with a debuggable build (the tool reads the SDK's stored token with `run-as`).
 - **The SDK at debug log level** for the checks that read its lines. At the default (error), arrival is still proven, but not that the app handled the push.
-- **SDK versions:** iOS 3.10 or later and Android 4.6 or later write every line the tool judges. Missing lines and missing stored values count against the app only for the SDK majors the tool has been checked against (iOS 3 and 4, Android 4); for any other version, or one the project doesn't say, they leave the step unproven (`device.sdk_state_unreadable`, `runtime.sdk_lines_unchecked`).
+- **SDK versions:** iOS 3.10 or later and Android 4.6 or later write every line the tool judges. Missing lines and missing stored values count against the app only for the SDK majors the tool has been checked against (iOS 3, 4 and 5, Android 4 and 5); for any other version, or one the project doesn't say, they leave the step unproven (`device.sdk_state_unreadable`, `runtime.sdk_lines_unchecked`).
 
 ## App types
 
@@ -284,7 +284,7 @@ The SDK writes `sdk.state` when it starts and whenever the user or token changes
 |---|---|---|
 | iOS token | `Library/Preferences/io.customer.sdk.<bundle id>.shared.plist`: `pushDeviceToken` | |
 | iOS user | `Library/Application Support/io.customer.sdk.background/delivery_context.json`: `userId` (from 4.7.0) | `Library/Preferences/com.segment.storage.<key>.plist`: `segment.userId`, `segment.anonymousId` |
-| iOS key | `delivery_context.json`: `cdpApiKey`, only when the app allows background delivery | the `com.segment.storage.<key>.plist` file name |
+| iOS key | `delivery_context.json`: `cdpApiKey`, only when the app allows background delivery. From 4.12.0 the newest entry of `io.customer.sdk.analyticsWriteKeys` in `Library/Preferences/<bundle id>.plist`, which also names the store the identity is read from | the newest `com.segment.storage.<key>.plist` file name, marked as a guess |
 | Android token, key | `shared_prefs/io.customer.sdk.<package>.xml`: `device_token`, `config_settings` → `writeKey` | |
 | Android user | (the SDK keeps its own copy encrypted) | `shared_prefs/analytics-android-<key>.xml`: `segment.userId`, `segment.anonymousId` |
 
@@ -361,6 +361,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   Targets and build settings still come from xcodebuild, which reads either format. Embedding is not exposed that way, so it is proven from the installed build instead — or not at all, if nothing is installed yet. https://developer.apple.com/documentation/xcode/updating-your-xcode-project-configuration-file-format
 - **`wiring.nse_not_embedded`** · blocker — A Notification Service Extension target exists but the app does not embed it.
   Add the extension to the app target as a dependency and to its Embed Foundation Extensions phase. An extension that ships outside the app bundle is never launched. https://www.customer.io/docs/sdk/ios/push/#rich-push
+- **`wiring.nse_not_initialized`** · warning — The notification service extension never starts the SDK, so no push it shows is counted as delivered.
+  Start the SDK in the extension, for example `MessagingPushAPN.initializeForExtension(withConfig: …)` (or `MessagingPushFCM` for FCM) in its NotificationService. The extension is its own process, and the app's initialization does not reach it. https://www.customer.io/docs/sdk/ios/push/
 - **`wiring.nse_does_not_forward`** · warning — The Notification Service Extension never hands the request to the SDK.
   Call MessagingPush.shared.didReceive(request, withContentHandler:) from didReceive. This is the invisible failure: the push still arrives and still displays, and no delivery is ever counted. https://www.customer.io/docs/sdk/ios/push/#rich-push
 - **`wiring.app_group_mismatch`** · blocker — The App Group in the extension code is not granted by the extension entitlements.
@@ -400,6 +402,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   A development build needs a sandbox credential and a release build needs a production one. This mismatch is the classic "the send returned 200 and nothing ever arrived". https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.credential_config_unknown`** · warning — The workspace credential does not say whether it is sandbox or production.
   Re-save the APNs credential so the workspace records its environment. Until it does, the sandbox-versus-production pairing cannot be checked, and that mismatch is silent on both ends. https://www.customer.io/docs/sdk/ios/push/
+- **`workspace.credential_auto_unconfirmed`** · warning — The workspace's APNs credential is set to auto, and this app may not report its environment.
+  Update the iOS SDK to 5.3.0 or later, which reports the app's APNs environment so an auto credential sends a development build to sandbox. Without that report auto sends to production, and a sandbox token is refused there. https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.fcm_ios_not_enabled`** · blocker — The app gets a Firebase token on iOS, and this workspace's FCM credential isn't set up to send to iOS.
   Customer.io refuses every send to this app with NoProviderConfigured until the workspace sends iOS pushes through Firebase: set that in the workspace's push settings, or build the app with MessagingPushAPN to send through APNs. https://www.customer.io/docs/sdk/ios/push/
 - **`workspace.sdk_key_foreign`** · blocker — The app's SDK runs with a key that isn't one of this workspace's.
@@ -470,6 +474,10 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   The SDK registers the token against the identified profile. No devices means the token never reached the workspace, so every campaign send has nowhere to go.
 - **`profile.token_not_linked`** · blocker — The profile has devices, but not the token this target is holding.
   This is the failure that hides behind a green dashboard: the profile looks addressable and the phone in your hand is not the device that gets the push. Re-identify after the token was issued, or clear the stale devices. If the app was just installed or logged in, keep it open for about 30 seconds so its device registration reaches Customer.io, then run again: an app sent to the background holds it on the device.
+- **`profile.apns_environment_not_sandbox`** · blocker — The device saved a production APNs environment, and the workspace's credential is auto.
+  Customer.io routes an auto credential on the environment the device saved. A development build holds a sandbox token, and a campaign to it goes to production, where APNs refuses it. This tool's own test push goes to sandbox and still arrives, so only a real campaign misses. Make the app save sandbox (the iOS SDK does from 5.3.0, from the embedded provisioning profile), or set the credential to sandbox, then log in again. https://www.customer.io/docs/sdk/ios/push/
+- **`profile.apns_environment_missing`** · warning — The device's record has no readable APNs environment, and the workspace's credential is auto.
+  An auto credential sends to sandbox only a device that saved the sandbox environment, so a development build without one is sent to production, where APNs refuses its sandbox token. The iOS SDK saves it from 5.3.0, and a Catalyst build or an unreadable provisioning profile saves nothing, and a login whose role hides device data reads a mask. Update the SDK, or log in again if the device just registered, then run again. With a masked value, read apns_environment on the device record as a role that can see it. https://www.customer.io/docs/sdk/ios/push/
 - **`profile.app_identifier_mismatch`** · warning — The linked device's app identifier is not the bundle id being verified.
   Usually means two builds share a profile. Harmless for this run, but a send addressed to the profile may reach the other app.
 
