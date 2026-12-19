@@ -1001,6 +1001,19 @@ test('an auto credential is judged on the environment the device record saved, w
   );
   assert.strictEqual(Ladder.verdictOf(missing), 'warn');
 
+  // The services side lowercases and trims the value before it routes on it.
+  const spaced = await profileLinked(input(' Sandbox '));
+  assert.strictEqual(check(spaced, 'device_apns_environment').verdict, 'pass');
+  assert.strictEqual(Ladder.verdictOf(spaced), 'pass');
+
+  // A teammate whose role hides device data reads a mask: the value is unknown, not production.
+  const masked = await profileLinked(input('******'));
+  assert.strictEqual(
+    check(masked, 'device_apns_environment').cause,
+    'profile.apns_environment_missing'
+  );
+  assert.strictEqual(Ladder.verdictOf(masked), 'warn');
+
   // A credential that is not auto, or a production build, has nothing to check here.
   const unasked = await profileLinked(
     input('production', { autoSandboxExpected: false })

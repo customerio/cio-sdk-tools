@@ -722,3 +722,54 @@ test(
     assert.strictEqual(state.userId, 'the-identified-user');
   }
 );
+
+test(
+  'the recorded key store names the user, ahead of the user the delivery context kept under the old key',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+    const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    segmentStore(preferences, 'pk_us_current', 'new-user');
+    appDefaults(preferences, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(support, 'delivery_context.json'),
+      JSON.stringify({ cdpApiKey: 'old_key', userId: 'old-user' })
+    );
+
+    const state = await readSdkState(preferences, 'io.customer.app', support);
+    // The profile lookup runs in the new key's workspace, so it needs that key's user.
+    assert.strictEqual(state.cdpApiKey, 'pk_us_current');
+    assert.strictEqual(state.userId, 'new-user');
+  }
+);
+
+test(
+  'the delivery context user stays when the recorded key store holds none',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+    const preferences = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(preferences, 'com.segment.storage.pk_us_current.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>segment.anonymousId</key><string>anon</string></dict></plist>'
+    );
+    appDefaults(preferences, 'io.customer.app', ['pk_us_current']);
+    const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(support, 'delivery_context.json'),
+      JSON.stringify({ cdpApiKey: 'pk_us_current', userId: 'context-user' })
+    );
+
+    const state = await readSdkState(preferences, 'io.customer.app', support);
+    assert.strictEqual(state.userId, 'context-user');
+  }
+);

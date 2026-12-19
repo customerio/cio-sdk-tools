@@ -531,9 +531,9 @@ export const CAUSES: Record<string, PushCause> = {
     stage: 'profile_linked',
     severity: 'warning',
     summary:
-      "The device's record has no APNs environment, and the workspace's credential is auto.",
+      "The device's record has no readable APNs environment, and the workspace's credential is auto.",
     remedy:
-      'An auto credential sends to sandbox only a device that saved the sandbox environment, so a development build without one is sent to production, where APNs refuses its sandbox token. The iOS SDK saves it from 5.3.0, and a Catalyst build or an unreadable provisioning profile saves nothing. Update the SDK, or log in again if the device just registered, then run again.',
+      'An auto credential sends to sandbox only a device that saved the sandbox environment, so a development build without one is sent to production, where APNs refuses its sandbox token. The iOS SDK saves it from 5.3.0, and a Catalyst build or an unreadable provisioning profile saves nothing, and a login whose role hides device data reads a mask. Update the SDK, or log in again if the device just registered, then run again. With a masked value, read apns_environment on the device record as a role that can see it.',
     docs: IOS_PUSH_DOCS,
   },
   'profile.app_identifier_mismatch': {

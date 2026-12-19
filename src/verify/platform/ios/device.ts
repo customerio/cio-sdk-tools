@@ -516,7 +516,7 @@ export async function readSdkState(
     // Only the recorded key's store: another store's identity is another SDK's.
     const own = `com.segment.storage.${recorded}.plist`;
     if (!entries.includes(own)) return state;
-    return readCdpStore(state, preferencesDirectory, own);
+    return readCdpStore(state, preferencesDirectory, own, true);
   }
 
   // One store per key the app has ever run with, so an app that changed its key keeps the
@@ -551,7 +551,8 @@ export async function readSdkState(
 async function readCdpStore(
   state: DeviceSdkState,
   preferencesDirectory: string,
-  cdpStore: string
+  cdpStore: string,
+  storeIsRecorded = false
 ): Promise<DeviceSdkState> {
   const cdpPath = path.join(preferencesDirectory, cdpStore);
   state.stores.cdp = true;
@@ -563,7 +564,13 @@ async function readCdpStore(
     );
     state.cdpApiKeyInferred = true;
   }
-  state.userId ||= await plistString(cdpPath, 'segment\\.userId');
+  const storedUser = await plistString(cdpPath, 'segment\\.userId');
+  // A recorded key's store is the SDK's own record for that key. The delivery context may
+  // still hold the user saved under the key before a key change, and the profile lookup
+  // runs in this key's workspace, so the store's user comes first. A store with none
+  // leaves the context's user in place.
+  if (storeIsRecorded) state.userId = storedUser || state.userId;
+  else state.userId ||= storedUser;
   state.anonymousId = await plistString(cdpPath, 'segment\\.anonymousId');
 
   applyStoreSettings(state, await nestedPlist(cdpPath, 'segment\\.settings'));

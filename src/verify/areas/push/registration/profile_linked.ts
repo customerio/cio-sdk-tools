@@ -311,20 +311,26 @@ export function describeHits(hits: IdentityHit[]): string[] {
 }
 
 /** Exported for tests: the linking judgement is pure, the lookup around it is not. */
+/** What Customer.io's UI API returns for an attribute the login's role may not see. */
+const MASKED_ATTRIBUTE = '******';
+
 /**
  * What an `auto` credential routes on is the environment the device saved, not the SDK
  * version that would save it: a Catalyst build or an unreadable provisioning profile saves
  * nothing, and an app can overwrite the value. The tool's own test send forces sandbox, so
  * this is the only place such a device shows.
  */
-function apnsEnvironmentCheck(saved?: string): Check {
+function apnsEnvironmentCheck(rawSaved?: string): Check {
   const label = 'Device saved the sandbox APNs environment';
+  // Services lowercases and trims the value before it routes on it.
+  const saved = rawSaved?.trim().toLowerCase();
   if (saved === 'sandbox') {
     return pass('device_apns_environment', label, [
       'apns_environment sandbox in Customer.io, so an auto credential sends to sandbox',
     ]);
   }
-  if (saved) {
+  // A role that hides device data reads a mask for the value: unknown, not production.
+  if (saved && saved !== MASKED_ATTRIBUTE) {
     return fail(
       'device_apns_environment',
       label,
@@ -339,7 +345,11 @@ function apnsEnvironmentCheck(saved?: string): Check {
     'device_apns_environment',
     label,
     'profile.apns_environment_missing',
-    ["the profile's device record has no apns_environment"]
+    [
+      saved
+        ? 'apns_environment is hidden from this login, so it cannot be read'
+        : "the profile's device record has no apns_environment",
+    ]
   );
 }
 
