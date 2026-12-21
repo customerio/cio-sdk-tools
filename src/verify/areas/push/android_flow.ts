@@ -33,7 +33,7 @@ import { VerifyPushOptions, evidenceDirectoryFor } from './options';
 import { ClimbResult, skipRest, skipSending } from './climb';
 import { addSent, askToSend, tapPlanFor } from './sending';
 import { watchProgress } from '../../platform/observe';
-import { versionChecked } from '../../platform/sdk_version';
+import { sdkKeyTrusted } from '../../platform/sdk_version';
 import { profileToken, readAndroidStateLine } from './state_line';
 
 /**
@@ -122,7 +122,11 @@ export async function climbAndroid(
     resolution: selection.resolution,
     sdkKey: device.sdk?.writeKey,
     sdkKeyPrefix: device.stateLine?.keyPrefix,
-    sdkKeyChecked: versionChecked('android', device.sdkVersion?.version),
+    sdkKeyChecked: sdkKeyTrusted(
+      'android',
+      device.sdkVersion?.version,
+      device.sdk?.writeKeyInferred
+    ),
   });
   const ready = workspaceReady(workspace);
   ladder.adopt(ready, workspaceTimer());

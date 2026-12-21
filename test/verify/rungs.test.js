@@ -1044,3 +1044,27 @@ test('only an auto credential with a development build needs the device to repor
   );
   assert.strictEqual(needsSandboxReport(facts('auto'), undefined), false);
 });
+
+test('an Android key guessed from a store name is inferred, and one the SDK reported is not', () => {
+  const {
+    useStoreNameAsKey,
+  } = require('../../dist/verify/platform/android/device');
+  const {
+    sdkKeyTrusted,
+  } = require('../../dist/verify/platform/sdk_version');
+
+  // The SDK's own settings were unreadable, so the key is only the first store's name.
+  const guessed = { sources: [] };
+  useStoreNameAsKey(guessed, 'analytics-android-abc123.xml');
+  assert.strictEqual(guessed.writeKey, 'abc123');
+  assert.strictEqual(guessed.writeKeyInferred, true);
+  // On major 5 a guess proves nothing: another Segment SDK in the app may own that store.
+  assert.strictEqual(sdkKeyTrusted('android', '5.3.0', guessed.writeKeyInferred), false);
+
+  // A key the SDK reported stays as it was.
+  const reported = { sources: [], writeKey: 'real-key' };
+  useStoreNameAsKey(reported, 'analytics-android-real-key.xml');
+  assert.strictEqual(reported.writeKey, 'real-key');
+  assert.strictEqual(reported.writeKeyInferred, undefined);
+  assert.strictEqual(sdkKeyTrusted('android', '5.3.0', reported.writeKeyInferred), true);
+});

@@ -236,6 +236,12 @@ export interface AndroidSdkState {
   anonymousId?: string;
   siteId?: string;
   writeKey?: string;
+  /**
+   * The key is the name of the first CDP store in the app, read because the SDK's own settings
+   * gave none. Another Segment SDK in the app may own that store, so it proves nothing about
+   * the key this app runs with.
+   */
+  writeKeyInferred?: boolean;
   sources: string[];
   /**
    * Which stores were there to read at all: the SDK's own, and the CDP layer's. A store that
@@ -306,11 +312,7 @@ export async function readAndroidSdkState(
 
   state.stores.cdp = true;
   state.sources.push(analytics);
-  // Named after the key the SDK was initialized with, like the iOS store.
-  state.writeKey ||= analytics.slice(
-    'analytics-android-'.length,
-    -'.xml'.length
-  );
+  useStoreNameAsKey(state, analytics);
   state.userId = prefString(cdp.text, 'segment.userId');
   state.anonymousId = prefString(cdp.text, 'segment.anonymousId');
 
@@ -327,6 +329,20 @@ export async function readAndroidSdkState(
   }
 
   return state;
+}
+
+/**
+ * The key the store is named after, when the SDK's own settings gave none. Named after the key
+ * the SDK was initialized with, like the iOS store, but with no key to compare it to the name
+ * is only a guess, and says so.
+ */
+export function useStoreNameAsKey(
+  state: AndroidSdkState,
+  analytics: string
+): void {
+  if (state.writeKey) return;
+  state.writeKey = analytics.slice('analytics-android-'.length, -'.xml'.length);
+  state.writeKeyInferred = true;
 }
 
 /**

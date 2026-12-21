@@ -283,9 +283,9 @@ The SDK writes `sdk.state` when it starts and whenever the user or token changes
 | | Contract | For older SDKs |
 |---|---|---|
 | iOS token | `Library/Preferences/io.customer.sdk.<bundle id>.shared.plist`: `pushDeviceToken` | |
-| iOS user | `Library/Application Support/io.customer.sdk.background/delivery_context.json`: `userId` (from 4.7.0) | `Library/Preferences/com.segment.storage.<key>.plist`: `segment.userId`, `segment.anonymousId` |
+| iOS user | `Library/Application Support/io.customer.sdk.background/delivery_context.json`: `userId` (from 4.7.0), unless the recorded key differs from that file's `cdpApiKey` and the recorded key's store holds the user | `Library/Preferences/com.segment.storage.<key>.plist`: `segment.userId`, `segment.anonymousId` |
 | iOS key | `delivery_context.json`: `cdpApiKey`, only when the app allows background delivery. From 4.12.0 the newest entry of `io.customer.sdk.analyticsWriteKeys` in `Library/Preferences/<bundle id>.plist`, which also names the store the identity is read from | the newest `com.segment.storage.<key>.plist` file name, marked as a guess |
-| Android token, key | `shared_prefs/io.customer.sdk.<package>.xml`: `device_token`, `config_settings` → `writeKey` | |
+| Android token, key | `shared_prefs/io.customer.sdk.<package>.xml`: `device_token`, `config_settings` → `writeKey` | when the settings are unreadable, the first `analytics-android-<key>.xml` file name, marked as a guess that proves nothing on SDK 5 |
 | Android user | (the SDK keeps its own copy encrypted) | `shared_prefs/analytics-android-<key>.xml`: `segment.userId`, `segment.anonymousId` |
 
 The CDP layer's stores are a library's internals, and Customer.io plans to encrypt them. Then the user comes from the `sdk.state` line, or `--user`.

@@ -773,3 +773,56 @@ test(
     assert.strictEqual(state.userId, 'context-user');
   }
 );
+
+test(
+  'a recorded key that differs from the delivery context key leaves the context user behind, with or without a store',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+    const contextOf = (userId, key) => {
+      const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+      fs.writeFileSync(
+        path.join(support, 'delivery_context.json'),
+        JSON.stringify({ cdpApiKey: key, userId })
+      );
+      return support;
+    };
+
+    // The recorded key has no store file yet: the context user belongs to the old key.
+    const noStore = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    appDefaults(noStore, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const missing = await readSdkState(
+      noStore,
+      'io.customer.app',
+      contextOf('old-user', 'old_key')
+    );
+    assert.strictEqual(missing.cdpApiKey, 'pk_us_current');
+    assert.strictEqual(missing.userId, undefined);
+
+    // A store that holds no user says the same thing.
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(bare, 'com.segment.storage.pk_us_current.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>segment.anonymousId</key><string>anon</string></dict></plist>'
+    );
+    appDefaults(bare, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const noUser = await readSdkState(
+      bare,
+      'io.customer.app',
+      contextOf('old-user', 'old_key')
+    );
+    assert.strictEqual(noUser.userId, undefined);
+
+    // A context that names no key says nothing about whose user it is: it stays.
+    const keyless = await readSdkState(
+      noStore,
+      'io.customer.app',
+      contextOf('context-user', undefined)
+    );
+    assert.strictEqual(keyless.userId, 'context-user');
+  }
+);
