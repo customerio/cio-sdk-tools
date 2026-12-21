@@ -508,8 +508,12 @@ export async function readSdkState(
     // store below is read for this key, so the two have to say the same one. The user the
     // context kept went with its key: another key's store is where this one's user is read
     // from, and a store that holds none leaves the user unknown rather than the old key's.
-    if (state.cdpApiKey && state.cdpApiKey !== recorded)
+    // The context no longer answers for the user either, so a missing store stays unknown
+    // and is not read as nobody being logged in.
+    if (state.cdpApiKey && state.cdpApiKey !== recorded) {
       state.userId = undefined;
+      state.stores.context = false;
+    }
     state.cdpApiKey = recorded;
   }
 
