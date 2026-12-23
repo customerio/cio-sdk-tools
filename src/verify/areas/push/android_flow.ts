@@ -17,6 +17,7 @@ import {
   selectAndroidTarget,
 } from '../../platform/android/device';
 import {
+  AndroidDeviceFacts,
   androidDeviceReady,
   gatherAndroidDevice,
   stoppedBeforeRun,
@@ -33,8 +34,27 @@ import { VerifyPushOptions, evidenceDirectoryFor } from './options';
 import { ClimbResult, skipRest, skipSending } from './climb';
 import { addSent, askToSend, tapPlanFor } from './sending';
 import { watchProgress } from '../../platform/observe';
-import { versionChecked } from '../../platform/sdk_version';
+import { sdkKeyTrusted } from '../../platform/sdk_version';
 import { profileToken, readAndroidStateLine } from './state_line';
+
+/**
+ * What the device says about the key the app runs with, for the workspace rung. A key guessed
+ * from a CDP store's name proves nothing on SDK 5, where another Segment SDK may own the
+ * store, so it is not trusted to settle a foreign-key finding.
+ */
+export function workspaceKeyInput(
+  device: Pick<AndroidDeviceFacts, 'sdk' | 'sdkVersion' | 'stateLine'>
+): { sdkKey?: string; sdkKeyPrefix?: string; sdkKeyChecked: boolean } {
+  return {
+    sdkKey: device.sdk?.writeKey,
+    sdkKeyPrefix: device.stateLine?.keyPrefix,
+    sdkKeyChecked: sdkKeyTrusted(
+      'android',
+      device.sdkVersion?.version,
+      device.sdk?.writeKeyInferred
+    ),
+  };
+}
 
 /**
  * The Android climb.
@@ -120,9 +140,7 @@ export async function climbAndroid(
     platform: 'android',
     provider: 'fcm',
     resolution: selection.resolution,
-    sdkKey: device.sdk?.writeKey,
-    sdkKeyPrefix: device.stateLine?.keyPrefix,
-    sdkKeyChecked: versionChecked('android', device.sdkVersion?.version),
+    ...workspaceKeyInput(device),
   });
   const ready = workspaceReady(workspace);
   ladder.adopt(ready, workspaceTimer());

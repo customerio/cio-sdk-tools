@@ -505,7 +505,15 @@ export async function readSdkState(
     state.sources.push(appDefaults);
     // The delivery context keeps the key it was last written with, which an app that has
     // changed its key since leaves behind. The record is written on every launch, and the
-    // store below is read for this key, so the two have to say the same one.
+    // store below is read for this key, so the two have to say the same one. The user the
+    // context kept went with its key: another key's store is where this one's user is read
+    // from, and a store that holds none leaves the user unknown rather than the old key's.
+    // The context no longer answers for the user either, so a missing store stays unknown
+    // and is not read as nobody being logged in.
+    if (state.cdpApiKey && state.cdpApiKey !== recorded) {
+      state.userId = undefined;
+      state.stores.context = false;
+    }
     state.cdpApiKey = recorded;
   }
 

@@ -1044,3 +1044,31 @@ test('only an auto credential with a development build needs the device to repor
   );
   assert.strictEqual(needsSandboxReport(facts('auto'), undefined), false);
 });
+
+test('an Android key guessed from a store name is inferred, and the flow does not trust it on SDK 5', () => {
+  const {
+    useStoreNameAsKey,
+  } = require('../../dist/verify/platform/android/device');
+  const { workspaceKeyInput } = require('../../dist/verify/areas/push/android_flow');
+
+  // The SDK's own settings were unreadable, so the key is only the first store's name.
+  const guessed = { sources: [] };
+  useStoreNameAsKey(guessed, 'analytics-android-abc123.xml');
+  assert.strictEqual(guessed.writeKey, 'abc123');
+  assert.strictEqual(guessed.writeKeyInferred, true);
+
+  const input = (sdk, version) =>
+    workspaceKeyInput({ sdk, sdkVersion: { version, source: 'test' } });
+  // On major 5 another Segment SDK in the app may own that store: the key proves nothing.
+  assert.strictEqual(input(guessed, '5.3.0').sdkKey, 'abc123');
+  assert.strictEqual(input(guessed, '5.3.0').sdkKeyChecked, false);
+  // On a checked major below 5 the guess is still trusted, as on iOS.
+  assert.strictEqual(input(guessed, '4.9.0').sdkKeyChecked, true);
+
+  // A key the SDK reported stays as it was, and is trusted.
+  const reported = { sources: [], writeKey: 'real-key' };
+  useStoreNameAsKey(reported, 'analytics-android-real-key.xml');
+  assert.strictEqual(reported.writeKey, 'real-key');
+  assert.strictEqual(reported.writeKeyInferred, undefined);
+  assert.strictEqual(input(reported, '5.3.0').sdkKeyChecked, true);
+});

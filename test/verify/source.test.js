@@ -773,3 +773,108 @@ test(
     assert.strictEqual(state.userId, 'context-user');
   }
 );
+
+test(
+  'a recorded key that differs from the delivery context key leaves the context user behind, with or without a store',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+
+    const contextOf = (userId, key) => {
+      const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+      fs.writeFileSync(
+        path.join(support, 'delivery_context.json'),
+        JSON.stringify({ cdpApiKey: key, userId })
+      );
+      return support;
+    };
+
+    // The recorded key has no store file yet: the context user belongs to the old key.
+    const noStore = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    appDefaults(noStore, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const missing = await readSdkState(
+      noStore,
+      'io.customer.app',
+      contextOf('old-user', 'old_key')
+    );
+    assert.strictEqual(missing.cdpApiKey, 'pk_us_current');
+    assert.strictEqual(missing.userId, undefined);
+
+    // A store that holds no user says the same thing.
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(bare, 'com.segment.storage.pk_us_current.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>segment.anonymousId</key><string>anon</string></dict></plist>'
+    );
+    appDefaults(bare, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const noUser = await readSdkState(
+      bare,
+      'io.customer.app',
+      contextOf('old-user', 'old_key')
+    );
+    assert.strictEqual(noUser.userId, undefined);
+
+    // A context that names no key says nothing about whose user it is: it stays.
+    const keyless = await readSdkState(
+      noStore,
+      'io.customer.app',
+      contextOf('context-user', undefined)
+    );
+    assert.strictEqual(keyless.userId, 'context-user');
+  }
+);
+
+test(
+  'a changed key whose store is missing leaves the identity unknown, and a store that holds no user still says anonymous',
+  MACOS_ONLY,
+  async () => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const { readSdkState } = require('../../dist/verify/platform/ios/device');
+    const { deviceReady } = require('../../dist/verify/areas/push/registration/device_ready');
+
+    const support = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(support, 'delivery_context.json'),
+      JSON.stringify({ cdpApiKey: 'old_key', userId: 'old-user' })
+    );
+    const identity = async (preferences) => {
+      const sdk = await readSdkState(preferences, 'io.customer.app', support);
+      const rung = deviceReady(
+        {
+          target: { kind: 'simulator', name: 'iPhone 16', udid: 'U1', state: 'booted' },
+          usable: [],
+          ambiguous: [],
+          installed: true,
+          preferences,
+          sdk,
+          sdkVersion: { version: '5.6.2', source: 'test' },
+        },
+        'io.customer.app'
+      );
+      return rung.checks.find((check) => check.id === 'identity_read');
+    };
+
+    // No store for the recorded key: nothing says who is identified, so it is unknown.
+    const none = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    appDefaults(none, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const unknown = await identity(none);
+    assert.strictEqual(unknown.verdict, 'skip');
+    assert.strictEqual(unknown.cause, 'device.sdk_state_unreadable');
+
+    // A store that was read and holds no user does say it: nobody is logged in.
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'cio-verify-'));
+    fs.writeFileSync(
+      path.join(bare, 'com.segment.storage.pk_us_current.plist'),
+      '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>segment.anonymousId</key><string>anon</string></dict></plist>'
+    );
+    appDefaults(bare, 'io.customer.app', ['old_key', 'pk_us_current']);
+    const anonymous = await identity(bare);
+    assert.strictEqual(anonymous.verdict, 'fail');
+    assert.strictEqual(anonymous.cause, 'device.identity_anonymous');
+  }
+);
