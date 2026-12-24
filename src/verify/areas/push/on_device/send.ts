@@ -6,6 +6,7 @@ import { AppState } from '../../../platform/app_state';
 
 export const RATE_LIMITED_CAUSE = 'send.provider_rate_limited';
 export const API_FAILED_CAUSE = 'send.api_failed';
+export const NOT_AUTHORIZED_CAUSE = 'send.not_authorized';
 /**
  * The workspace has no provider for the token's platform: an iOS token from Firebase sent to
  * a workspace that sends iOS through APNs. Customer.io names it, so the run does too.
@@ -40,6 +41,11 @@ export interface SendResult {
   rateLimited?: boolean;
   /** Customer.io's API failed (a 5xx), which says nothing about the token or the app. */
   serverError?: boolean;
+  /**
+   * Customer.io's API refused the login itself (401 or 403): the `cio` account cannot send
+   * test pushes, which says nothing about the token, the credential or the app.
+   */
+  authRefused?: boolean;
   /** Set on a dry run: the payload that would have gone out, minus the token. */
   wouldSend?: Record<string, unknown>;
 }
@@ -106,6 +112,7 @@ export function sendResultOf(res: {
       error: res.error,
       rateLimited: isRateLimited(res.error),
       serverError: isServerError(res.error),
+      authRefused: isAuthRefused(res.error),
       deliveryId: idIn((res.errorBody as SendBody | undefined)?.errors),
     };
   }
@@ -195,9 +202,18 @@ export function isServerError(error?: string): boolean {
 }
 
 /**
+ * A 401 or 403 from Customer.io's API: the login, not the send, was refused. Matched on the
+ * status the `cio` CLI reports (`API error 403: …`), so a "403" inside a provider's message
+ * is not taken for it.
+ */
+export function isAuthRefused(error?: string): boolean {
+  return Boolean(error && /^API error 40[13]\b/.test(error));
+}
+
+/**
  * The cell for a send that was not accepted. A rate-limited send is inconclusive rather
  * than a conviction: the provider refused it before looking at the token or the app. So is
- * one Customer.io's API failed on.
+ * one Customer.io's API failed on, and one its API refused the login for.
  */
 export function rejectedCell(
   state: AppState,
@@ -205,7 +221,7 @@ export function rejectedCell(
   evidence: string[],
   label = 'send rejected'
 ): MatrixCell {
-  const inconclusive = sent.rateLimited || sent.serverError;
+  const inconclusive = sent.rateLimited || sent.serverError || sent.authRefused;
   return {
     state,
     verdict: inconclusive ? 'skip' : 'fail',
@@ -213,6 +229,8 @@ export function rejectedCell(
       ? RATE_LIMITED_CAUSE
       : sent.serverError
       ? API_FAILED_CAUSE
+      : sent.authRefused
+      ? NOT_AUTHORIZED_CAUSE
       : /NoProviderConfigured/.test(sent.error ?? '')
       ? NOT_CONFIGURED_CAUSE
       : 'send.provider_rejected',

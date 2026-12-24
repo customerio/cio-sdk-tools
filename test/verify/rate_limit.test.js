@@ -8,6 +8,7 @@ const {
   eachState,
   isRateLimited,
   isServerError,
+  isAuthRefused,
   rejectedCell,
   sendResultOf,
   sendVerifyPush,
@@ -207,8 +208,30 @@ test('a rate-limited run is inconclusive, and the report carries the cause with 
   assert.match(causes[0].remedy, /--app-states killed/);
 });
 
+test("a 401 or 403 from Customer.io's API is a login that cannot send, inconclusive, never a broken integration", () => {
+  for (const status of [401, 403]) {
+    const refused = sendResultOf({ ok: false, error: `API error ${status}: forbidden` });
+    assert.strictEqual(refused.authRefused, true, String(status));
+    assert.strictEqual(refused.rateLimited, false);
+    const cell = rejectedCell('killed', refused, []);
+    assert.strictEqual(cell.verdict, 'skip', String(status));
+    assert.strictEqual(cell.cause, 'send.not_authorized');
+  }
+  assert.strictEqual(CAUSES['send.not_authorized'].severity, 'warning');
+  assert.match(CAUSES['send.not_authorized'].remedy, /cio auth login/);
+  assert.strictEqual(isAuthRefused('API error 400: BadDeviceToken'), false);
+  assert.strictEqual(isAuthRefused('API error 500: 403 in the message'), false);
+  assert.strictEqual(isAuthRefused(APPLE_429), false);
+  assert.strictEqual(isAuthRefused(undefined), false);
+  // A 4xx that names a bad token still fails.
+  assert.strictEqual(
+    rejectedCell('killed', sendResultOf({ ok: false, error: 'API error 400: BadDeviceToken' }), []).cause,
+    'send.provider_rejected'
+  );
+});
+
 test('the catalog holds the rate-limit cause', () => {
-  assert.strictEqual(Object.keys(CAUSES).length, 103);
+  assert.strictEqual(Object.keys(CAUSES).length, 104);
   assert.strictEqual(CAUSES[RATE_LIMITED_CAUSE].stage, 'delivered_matrix');
 });
 

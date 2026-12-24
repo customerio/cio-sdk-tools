@@ -489,6 +489,8 @@ Generated from the tool's catalog by `scripts/cause-appendix.js`. `severity` is 
   For an iOS app that gets its token from Firebase, the workspace has to send iOS pushes through Firebase; otherwise add the platform's push credential. Every send is refused until then. https://www.customer.io/docs/sdk/ios/push/
 - **`send.api_failed`** · warning — Customer.io's API failed while sending the push, so nothing was proven.
   This is an error on Customer.io's side, not the app's, the token or the credential. Run again; if it repeats, report the error shown with the push.
+- **`send.not_authorized`** · warning — Customer.io's API refused the cio login (401 or 403), so no push was sent and nothing was proven.
+  The login is expired or its role cannot send test pushes in this workspace; this says nothing about the app, the token or the credential. Run `cio auth login` with an account that can, or pass a CIO_TOKEN that can, then run again.
 - **`runtime.tap_lines_lost`** · warning — The tap reached the app, and the SDK's lines for it never reached the phone's log stream.
   This is unproven, not failed. A phone's log stream drops lines, most of all during the burst of a cold launch, so a tap the app handled can leave no trace in it. For a tap on a killed app the run watches the next pids the phone will hand out, so the app lands in a stream that is already reading; the cell's evidence says why that did not cover it (usually more processes starting at once than it watched). Run that state again: the run prints the command, and the report carries it as `rerunUnproven`.
 - **`runtime.opened_recorded_link_unseen`** · warning — Customer.io recorded the open; where the tap went was in the lines the phone's log lost.
