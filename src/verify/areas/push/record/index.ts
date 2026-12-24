@@ -1,5 +1,6 @@
 import { stopwatch } from '../../../core/clock';
 import { Reporter } from '../../../core/report/render';
+import { RATE_LIMITED_CAUSE, isRateLimited } from '../on_device/send';
 import { MatrixCell, MatrixSection } from '../types';
 import {
   DeliveryRecord,
@@ -258,10 +259,19 @@ function recordedCell(plan: Plan, answer?: RecordAnswer): MatrixCell {
   };
   const evidence = [describe(record)];
   if (record.failed !== undefined) {
+    // A rate limit the provider recorded is the send's own "too often", read back later:
+    // the same unproven answer the send gave, never a broken integration.
+    const limited = isRateLimited(
+      [
+        record.failureMessage,
+        record.failureDetail,
+        record.providerStatus ? `${record.providerStatus}` : '',
+      ].join(' ')
+    );
     return {
       ...base,
-      verdict: 'fail',
-      cause: 'send.provider_rejected',
+      verdict: limited ? 'skip' : 'fail',
+      cause: limited ? RATE_LIMITED_CAUSE : 'send.provider_rejected',
       evidence: [
         ...evidence,
         `Customer.io recorded it as failed${

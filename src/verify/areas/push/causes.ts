@@ -575,6 +575,14 @@ export const CAUSES: Record<string, PushCause> = {
     remedy:
       "This is an error on Customer.io's side, not the app's, the token or the credential. Run again; if it repeats, report the error shown with the push.",
   },
+  'send.not_authorized': {
+    stage: 'delivered_matrix',
+    severity: 'warning',
+    summary:
+      "Customer.io's API refused the cio login (401 or 403), so no push was sent and nothing was proven.",
+    remedy:
+      'The login is expired or its role cannot send test pushes in this workspace; this says nothing about the app, the token or the credential. Run `cio auth login` with an account that can, or pass a CIO_TOKEN that can, then run again.',
+  },
   'runtime.tap_lines_lost': {
     stage: 'delivered_matrix',
     severity: 'warning',

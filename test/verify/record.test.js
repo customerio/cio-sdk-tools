@@ -628,3 +628,26 @@ test('an open the record settles drops the detail of what the device said went w
   assert.strictEqual(settled.verdict, 'pass');
   assert.strictEqual(settled.detail, undefined);
 });
+
+test("a rate limit Customer.io recorded is inconclusive, not a broken integration", async () => {
+  for (const failed of [
+    { failure_message: 'TooManyProviderTokenUpdates', failure_detail: '{"reason":"TooManyProviderTokenUpdates"}', provider_status: 429 },
+    { failure_message: null, failure_detail: null, provider_status: 429 },
+  ]) {
+    const { read } = reader({
+      k: record({ id: 'k', state: 'failed', sent: null, failed: 1791972000, ...failed }),
+    });
+    const result = await readBack({
+      environmentId: '122175',
+      judge: true,
+      delivered: section('delivered', [delivered('killed', ['k'], { verdict: 'fail', cause: 'send.provider_rejected' })]),
+      linkSent: false,
+      read,
+      limits: QUICK,
+    });
+    const [cell] = result.recorded.cells;
+    assert.strictEqual(cell.verdict, 'skip', JSON.stringify(failed));
+    assert.strictEqual(cell.cause, 'send.provider_rate_limited');
+    assert.match(cell.evidence.at(-1), /recorded it as failed/);
+  }
+});

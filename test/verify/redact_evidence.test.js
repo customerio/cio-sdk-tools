@@ -6,6 +6,9 @@ const path = require('node:path');
 
 const FCM = 'eBQrau0ATXWvShXAL7oAjK:APA91b' + 'x'.repeat(120);
 const APNS = 'ab'.repeat(32);
+const FID = 'fL3n0Wq7TdKm2xYpA9bZcE';
+const androidPayload = `Tracking push message opened with payload: CustomerIOParsedPushPayload(extras=Bundle[{}], deepLink=null, cioDeliveryId=abc123, cioDeliveryToken=${FID}, title=Hi, body=there)`;
+const iosDelivery = `delivery id abc123 device token ${FID}`;
 const stateLine = (token) => `[Push] sdk.state || ev=sdk.state version=4.18.0 user=person%40example.com token=${token} key=a898c135`;
 
 /** An `adb` whose logcat prints one SDK state line carrying the whole token, then idles. */
@@ -16,6 +19,7 @@ fs.writeFileSync(
 case "$*" in
   *logcat*)
     printf '11-24 10:00:01.000 D/[CIO]( 100): ${stateLine(FCM)}\\n'
+    printf '11-24 10:00:01.500 D/[CIO]( 100): ${androidPayload}\\n'
     sleep 4
     exit 0 ;;
   *"shell date"*) printf '11-24_10:00:00.000\\n'; exit 0 ;;
@@ -89,4 +93,34 @@ test('the iOS evidence file is cut the same way', async () => {
   } finally {
     fs.rmSync(evidence, { recursive: true, force: true });
   }
+});
+
+test('a Firebase Installation ID in the SDK payload dump or the delivery line is cut in the evidence files', async () => {
+  const evidence = fs.mkdtempSync(path.join(os.tmpdir(), 'evidence-redact-fid-'));
+  try {
+    const capture = await startAndroidCapture('SER', evidence);
+    assert.ok(capture.available, capture.unavailableReason);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await capture.stop();
+    const android = fs.readFileSync(capture.evidencePath, 'utf8');
+    assert.match(android, /cioDeliveryId=abc123/, android);
+    assert.ok(!android.includes(FID.slice(13)), `Android file holds the whole ID: ${android}`);
+    assert.ok(android.includes(`cioDeliveryToken=${FID.slice(0, 12)}…, title=Hi`), android);
+
+    const file = path.join(evidence, 'ios.log');
+    const sink = createLineSink(file);
+    sink.add({ at: '10:00:01', process: 'App', message: iosDelivery });
+    await sink.end();
+    const ios = fs.readFileSync(file, 'utf8');
+    assert.ok(!ios.includes(FID.slice(13)), `iOS file holds the whole ID: ${ios}`);
+    assert.ok(ios.includes(`delivery id abc123 device token ${FID.slice(0, 12)}…`), ios);
+  } finally {
+    fs.rmSync(evidence, { recursive: true, force: true });
+  }
+});
+
+test('ordinary words after "device token" and other "...Token=" values stay readable', () => {
+  assert.strictEqual(redactTokens('device token registered for the profile'), 'device token registered for the profile');
+  assert.strictEqual(redactTokens('delivery id abc123 device token unavailable'), 'delivery id abc123 device token unavailable');
+  assert.strictEqual(redactTokens('cioDeliveryToken=none, title=x'), 'cioDeliveryToken=none, title=x');
 });
